@@ -10,12 +10,13 @@ from clinicdesk.fake_service import DEMO_PATIENTS, FakeAppointmentService
 from clinicdesk.ollama import configured_model
 
 
-AGENT_IDENTITY = """
+AGENT_NAME = "Mira"
+AGENT_IDENTITY = f"""
 <header class="agent-identity">
   <span class="clinic-mark" aria-hidden="true">+</span>
   <div>
-    <h1>ClinicDesk</h1>
-    <p>Appointment agent · Demo</p>
+    <h1>{AGENT_NAME}</h1>
+    <p>ClinicDesk · Demo</p>
   </div>
 </header>
 """
@@ -93,7 +94,7 @@ def show_actions(details: dict) -> None:
 
 def show_welcome() -> None:
     with st.chat_message("assistant", avatar=":material/support_agent:"):
-        st.text("Hi, I’m ClinicDesk. How can I help with your appointment today?")
+        st.text(f"Hi, I’m {AGENT_NAME}, your ClinicDesk assistant. How can I help with your appointment today?")
 
 
 def show_turn(index: int, turn: tuple, interactive: bool) -> None:
@@ -122,7 +123,7 @@ def render_conversation() -> None:
             show_turn(index, turn, interactive=index == len(turns) - 1)
 
     st.chat_input(
-        "Message ClinicDesk…",
+        f"Message {AGENT_NAME}…",
         key="composer",
         max_chars=500,
         on_submit=submit_composer,
@@ -131,7 +132,7 @@ def render_conversation() -> None:
 
 def main() -> None:
     st.set_page_config(
-        page_title="ClinicDesk",
+        page_title=f"{AGENT_NAME} · ClinicDesk",
         page_icon=":material/local_hospital:",
         layout="centered",
     )
