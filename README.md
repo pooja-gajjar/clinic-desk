@@ -12,7 +12,7 @@ python3 -m venv .venv
 .venv/bin/python -m streamlit run src/app.py
 ```
 
-Choose demo patient P100, select **Find a time**, pick a slot, and confirm it. The booking appears in **Upcoming visits**. Start a **New conversation** to retrieve it, or select P200 to see that patient's visits. You can type a request to reschedule or cancel a booking.
+Select **Find a time**, choose a slot, and confirm it in the chat. Ask “What’s my next appointment?” to retrieve your booking. Type a request to reschedule or cancel it. Open **Options** to start a new conversation or switch between demo patients P100 and P200.
 
 The UI demo uses the rule and template dialogue engine and stores fictional bookings in memory for the browser session. The SQLite service integration is a separate step.
 
