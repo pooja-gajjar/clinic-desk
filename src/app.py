@@ -7,13 +7,8 @@ import streamlit as st
 
 from clinicdesk.dialogue import handle_message
 from clinicdesk.fake_service import DEMO_PATIENTS, FakeAppointmentService
+from clinicdesk.ollama import configured_model
 
-
-QUICK_ACTIONS = (
-    ("Find a time", "Is Dr. Rao free tomorrow morning?", ":material/search:"),
-    ("Next appointment", "What's my next appointment?", ":material/calendar_today:"),
-    ("Upcoming visits", "Show my upcoming appointments.", ":material/event_upcoming:"),
-)
 
 AGENT_IDENTITY = """
 <header class="agent-identity">
@@ -31,7 +26,7 @@ def new_conversation() -> None:
     st.session_state.turns = []
 
 
-def submit(message: str, display_message: str | None = None) -> None:
+def submit(message: str, display_message: str | None = None, *, use_model: bool = True) -> None:
     message = message.strip()
     if not message:
         return
@@ -42,8 +37,9 @@ def submit(message: str, display_message: str | None = None) -> None:
         session.patient_id,
         session.dialogue_state,
         session.appointments,
-        use_llm=False,
+        use_llm=use_model and configured_model() is not None,
         today=session.appointments.now.date(),
+        use_llm_for_confirmation=False,
     )
     session.dialogue_state = result["state"]
     session.turns.append((display_message or message, result["reply"], result["details"]))
@@ -91,19 +87,13 @@ def show_actions(details: dict) -> None:
             for number, slot in enumerate(slots, start=1):
                 time = time_label(datetime.fromisoformat(slot["start"]))
                 st.button(time, key=f"choose_{slot['slot_id']}", icon=":material/schedule:",
-                          on_click=submit, args=(f"Option {number}", f"{time}, please."))
+                          on_click=submit, args=(f"Option {number}", f"{time}, please."),
+                          kwargs={"use_model": False})
 
 
-def show_welcome(interactive: bool) -> None:
+def show_welcome() -> None:
     with st.chat_message("assistant", avatar=":material/support_agent:"):
-        st.text(
-            "Hi, I’m the ClinicDesk assistant. I can help you find a time, "
-            "book a visit, or change an appointment. What can I do for you?"
-        )
-        if interactive:
-            with st.container(horizontal=True):
-                for label, message, icon in QUICK_ACTIONS:
-                    st.button(label, icon=icon, key=f"quick_{label}", on_click=submit, args=(message,))
+        st.text("Hi, I’m ClinicDesk. How can I help with your appointment today?")
 
 
 def show_turn(index: int, turn: tuple, interactive: bool) -> None:
@@ -127,7 +117,7 @@ def show_turn(index: int, turn: tuple, interactive: bool) -> None:
 def render_conversation() -> None:
     turns = st.session_state.turns
     with st.container(height=480, border=False, autoscroll=True, key="chat_thread"):
-        show_welcome(interactive=not turns)
+        show_welcome()
         for index, turn in enumerate(turns):
             show_turn(index, turn, interactive=index == len(turns) - 1)
 

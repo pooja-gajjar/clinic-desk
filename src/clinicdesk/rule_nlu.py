@@ -37,7 +37,9 @@ INTENT_PATTERNS = [
     ("VIEW_APPOINTMENT",
      r"\b(my (next|upcoming)|next appointment|upcoming|show my"
      + r"|when is my|what'?s my|view|details of)\b"),
-    ("BOOK_APPOINTMENT", r"\b(book|reserve|schedule|take|i'?ll take)\b"),
+    ("BOOK_APPOINTMENT", r"\b(book|reserve|schedule|take|i'?ll take"
+     r"|(?:need|want|like|make|arrange) (?:an|a new) appointment"
+     r"|arrange a (?:clinic )?visit)\b"),
     ("FIND_AVAILABILITY",
      r"\b(free|available|availability|slots?|openings?|open)\b"),
 ]

@@ -1,15 +1,11 @@
 
 import copy
 import json
-import urllib.request
 import urllib.error
 
+from clinicdesk.ollama import chat as ollama_chat
 from clinicdesk.rule_nlu import (
     classify_confirmation, has_new_request, rule_understand)
-
-
-OLLAMA_URL = "http://localhost:11434/api/chat"
-OLLAMA_MODEL = "qwen2.5:3b"
 
 
 # Allowed intents for ClinicDesk
@@ -77,12 +73,16 @@ def understand_message(message: str, conversation_context: dict = None) -> dict:
     extract the relevant information.
 
     Supported intents:
-    - FIND_AVAILABILITY
-    - BOOK_APPOINTMENT
-    - VIEW_APPOINTMENT
-    - RESCHEDULE_APPOINTMENT
-    - CANCEL_APPOINTMENT
-    - UNKNOWN
+    - FIND_AVAILABILITY: ask whether a doctor or time is available.
+    - BOOK_APPOINTMENT: ask to arrange a new appointment or clinic visit.
+    - VIEW_APPOINTMENT: ask about a booking that already exists.
+    - RESCHEDULE_APPOINTMENT: ask to move an existing booking.
+    - CANCEL_APPOINTMENT: ask to cancel an existing booking.
+    - UNKNOWN: a greeting or an unrelated or unclear message.
+
+    Missing details do not make the intent UNKNOWN. For example,
+    "I'd like to arrange a clinic visit" is BOOK_APPOINTMENT with null
+    entities. The assistant will ask for the doctor and date.
 
     Extract these entities:
     - doctor_name
@@ -93,7 +93,8 @@ def understand_message(message: str, conversation_context: dict = None) -> dict:
 
     IMPORTANT ENTITY EXTRACTION RULES:
 
-    1. Keep date and time preference separate.
+    1. Keep date and time preference separate. Preserve relative date phrases
+       such as "tomorrow" instead of calculating a calendar date.
 
     Examples:
     - "tomorrow morning":
@@ -137,34 +138,15 @@ def understand_message(message: str, conversation_context: dict = None) -> dict:
         "latest_user_message": message
     }
 
-    payload = {
-        "model": OLLAMA_MODEL,
-        "messages": [
-            {"role": "system", "content": system_prompt},
-            {
-                "role": "user",
-                "content": json.dumps(user_prompt)
-            }
-        ],
-        "format": UNDERSTANDING_SCHEMA,
-        "stream": False,
-        "options": {
-            "temperature": 0
-        }
-    }
-
-    request = urllib.request.Request(
-        OLLAMA_URL,
-        data=json.dumps(payload).encode("utf-8"),
-        headers={"Content-Type": "application/json"},
-        method="POST"
-    )
-
     try:
-        with urllib.request.urlopen(request, timeout=60) as response:
-            result = json.loads(response.read().decode("utf-8"))
-
-        model_output = result["message"]["content"]
+        model_output = ollama_chat(
+            [
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": json.dumps(user_prompt)},
+            ],
+            schema=UNDERSTANDING_SCHEMA,
+            timeout=20,
+        )
         understanding = json.loads(model_output)
 
         validate_understanding(understanding)
@@ -198,6 +180,13 @@ def validate_understanding(result: dict) -> None:
     if not isinstance(entities, dict):
         raise ValueError("LLM entities must be a dictionary.")
 
+    for field in ("doctor_name", "date", "time_preference", "booking_id"):
+        if entities.get(field) is not None and not isinstance(entities[field], str):
+            raise ValueError(f"LLM entity {field} must be text or null.")
+    slot_choice = entities.get("slot_choice")
+    if slot_choice is not None and type(slot_choice) is not int:
+        raise ValueError("LLM entity slot_choice must be an integer or null.")
+
     confidence = result.get("confidence")
 
     if (
@@ -214,7 +203,7 @@ def understand_with_fallback(
     use_llm: bool = True
 ) -> tuple[dict, str]:
     """
-    Tries Ollama first; on any failure uses the rule-based parser.
+    Tries Ollama first and uses rules if Ollama fails or misses a known intent.
 
     Returns (understanding, source) where source is "llm" or "rules",
     so the UI/evidence can show which path was used.
@@ -222,7 +211,13 @@ def understand_with_fallback(
 
     if use_llm:
         try:
-            return understand_message(message, conversation_context), "llm"
+            understanding = understand_message(message, conversation_context)
+            if understanding["intent"] != "UNKNOWN":
+                return understanding, "llm"
+            fallback = rule_understand(message, conversation_context)
+            if fallback["intent"] != "UNKNOWN":
+                return fallback, "rules"
+            return understanding, "llm"
         except (RuntimeError, ValueError, OSError):
             # OSError also covers socket timeouts.
             pass
@@ -290,28 +285,18 @@ def describe_pending(pending: dict) -> str:
 
 def _call_confirmation_llm(message: str, pending_text: str,
                            timeout: float = 20) -> dict:
-    payload = {
-        "model": OLLAMA_MODEL,
-        "messages": [
+    content = ollama_chat(
+        [
             {"role": "system", "content": CONFIRMATION_PROMPT},
             {"role": "user", "content": json.dumps({
                 "question_asked": f"Please confirm: {pending_text}",
                 "patient_reply": message
             })}
         ],
-        "format": CONFIRMATION_SCHEMA,
-        "stream": False,
-        "options": {"temperature": 0}
-    }
-    request = urllib.request.Request(
-        OLLAMA_URL,
-        data=json.dumps(payload).encode("utf-8"),
-        headers={"Content-Type": "application/json"},
-        method="POST"
+        schema=CONFIRMATION_SCHEMA,
+        timeout=timeout,
     )
-    with urllib.request.urlopen(request, timeout=timeout) as response:
-        result = json.loads(response.read().decode("utf-8"))
-    return json.loads(result["message"]["content"])
+    return json.loads(content)
 
 
 def understand_confirmation(
@@ -480,7 +465,9 @@ def handle_message(
     service,
     use_llm: bool = True,
     today=None,
-    confirm_llm=None
+    confirm_llm=None,
+    *,
+    use_llm_for_confirmation: bool = True,
 ) -> dict:
     """
     One chat turn.
@@ -496,6 +483,7 @@ def handle_message(
          }
 
     `confirm_llm` lets tests inject a fake confirmation classifier.
+    `use_llm_for_confirmation=False` keeps confirmations on the rules path.
 
     The input state is never modified; a copy is returned.
     """
@@ -511,7 +499,11 @@ def handle_message(
     # 1. A pending action is answered before any other NLU.
     if state["awaiting_confirmation"] and state["pending_action"]:
         label, nlu_source = understand_confirmation(
-            message, state["pending_action"], use_llm, llm=confirm_llm)
+            message,
+            state["pending_action"],
+            use_llm and use_llm_for_confirmation,
+            llm=confirm_llm,
+        )
 
         if label in ("CONFIRM", "DECLINE"):
             act = confirm_pending(state, label == "CONFIRM",

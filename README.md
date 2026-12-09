@@ -12,9 +12,19 @@ python3 -m venv .venv
 .venv/bin/python -m streamlit run src/app.py
 ```
 
-Select **Find a time**, choose a slot, and confirm it in the chat. Ask “What’s my next appointment?” to retrieve your booking. Type a request to reschedule or cancel it. Open **Options** to start a new conversation or switch between demo patients P100 and P200.
+Tell ClinicDesk what you need. The agent asks for missing details, offers available times, and asks you to confirm before it changes a booking. Open **Options** to start a new conversation or switch between demo patients P100 and P200.
 
-The UI demo uses the rule and template dialogue engine and stores fictional bookings in memory for the browser session. The SQLite service integration is a separate step.
+The UI demo stores fictional bookings in memory for the browser session. The SQLite service integration is a separate step.
+
+### Enable local Ollama
+
+Start Ollama on the same machine and make the model available with `ollama pull qwen2.5:3b`. Launch the UI with the model selected:
+
+```sh
+CLINICDESK_LLM_MODEL=qwen2.5:3b .venv/bin/python -m streamlit run src/app.py
+```
+
+Ollama interprets requests and can rephrase the opening of an availability or appointment summary. Follow-up questions and booking outcomes use fixed wording, and the chat requires a clear confirmation before writing. A missing or unresponsive model falls back to rules and templates. Leave `CLINICDESK_LLM_MODEL` unset for the offline demo. To override the per-request timeout, set `CLINICDESK_LLM_TIMEOUT` in seconds.
 
 ## Start here
 

@@ -18,19 +18,15 @@ If Ollama is off, slow, or breaks a fact, the template is used.
 
 from __future__ import annotations
 
-import json
 import re
-import urllib.request
 from datetime import date, datetime
 
-OLLAMA_URL = "http://localhost:11434/api/chat"
-OLLAMA_MODEL = "qwen2.5:3b"
+from clinicdesk.ollama import chat as ollama_chat
+
 LLM_TIMEOUT_SECONDS = 8
 
-# Acts whose opening may be reworded. CONFIRM is excluded on purpose:
-# the confirmation question must be exact and predictable.
-LLM_ELIGIBLE_ACTS = {"ASK", "OFFER_SLOTS", "NO_SLOTS", "RESULT", "SHOW",
-                     "DECLINED", "HELP"}
+# Rephrase informational openings while keeping questions and outcomes verbatim.
+LLM_ELIGIBLE_ACTS = {"OFFER_SLOTS", "SHOW"}
 
 FACT_RE = re.compile(r"[A-Z]\d{3}|\d{1,2}:\d{2}\s?[AP]M|Dr\. [A-Z][a-z]+|\d+")
 
@@ -215,8 +211,7 @@ def _declined(act: dict) -> tuple[str, str]:
 
 def _help(act: dict) -> tuple[str, str]:
     return ("I can help with clinic appointments.",
-            "Try: \"Is Dr. Rao free tomorrow morning?\", \"What's my next "
-            "appointment?\", \"Move it to Friday\" or \"Cancel booking A001\".")
+            "What would you like help with today?")
 
 
 TEMPLATES = {"ASK": _ask, "OFFER_SLOTS": _offer, "NO_SLOTS": _no_slots,
@@ -253,19 +248,14 @@ def _call_ollama(opening: str, act_name: str, timeout: float) -> str:
         "date and number exactly as written. Do not add facts, questions, "
         "advice or greetings. Reply with the single reworded sentence only."
     )
-    payload = {
-        "model": OLLAMA_MODEL,
-        "messages": [{"role": "system", "content": system},
-                     {"role": "user",
-                      "content": f"Situation: {act_name}\nSentence: {opening}"}],
-        "stream": False,
-        "options": {"temperature": 0.3},
-    }
-    request = urllib.request.Request(
-        OLLAMA_URL, data=json.dumps(payload).encode("utf-8"),
-        headers={"Content-Type": "application/json"}, method="POST")
-    with urllib.request.urlopen(request, timeout=timeout) as response:
-        return json.loads(response.read().decode("utf-8"))["message"]["content"]
+    return ollama_chat(
+        [
+            {"role": "system", "content": system},
+            {"role": "user", "content": f"Situation: {act_name}\nSentence: {opening}"},
+        ],
+        temperature=0.3,
+        timeout=timeout,
+    )
 
 
 def generate_reply(act: dict, use_llm: bool = True,
