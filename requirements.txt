@@ -1,4 +1,2 @@
-# Add the Streamlit version the team verifies in BITS Prayogshala.
-# streamlit==<verified-version>
-# sqlite3 and unittest are part of Python's standard library.
-# Record any other verified Python dependencies here as the team implements them.
+# UI runtime tested locally with Python 3.12.14.
+streamlit==1.68.0

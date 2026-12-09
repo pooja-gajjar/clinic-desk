@@ -2,6 +2,20 @@
 
 ClinicDesk is a conversational front desk for a fictional outpatient clinic. The team will build a working application that finds, books, views, reschedules, and cancels appointments. A returning patient should be able to start a new chat and retrieve an earlier booking by choosing the same demo patient.
 
+## Run the Streamlit front desk
+
+From the repository root, use Python 3.11 or later.
+
+```sh
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python -m streamlit run src/app.py
+```
+
+Choose demo patient P100, select **Find a time**, pick a slot, and confirm it. The booking appears in **Upcoming visits**. Start a **New conversation** to retrieve it, or select P200 to see that patient's visits. You can type a request to reschedule or cancel a booking.
+
+The UI demo uses the rule and template dialogue engine and stores fictional bookings in memory for the browser session. The SQLite service integration is a separate step.
+
 ## Start here
 
 1. Register the four members, choose the coordinator, and submit the project title, target users, problem statement, architecture, five scenarios, and planned Phase II extension for faculty approval.

@@ -1,0 +1,146 @@
+.stMain .block-container {
+  max-width: 1160px;
+  padding-top: 2.5rem;
+  padding-bottom: 2rem;
+}
+
+.clinic-brand {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: .75rem;
+}
+
+.clinic-brand-name {
+  display: flex;
+  align-items: center;
+  gap: .65rem;
+  color: #183830;
+  font-size: 1.35rem;
+  font-weight: 750;
+  letter-spacing: -.04em;
+}
+
+.clinic-mark {
+  display: inline-grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  border-radius: .6rem;
+  background: #155a4b;
+  color: #fff;
+  font-size: 1.65rem;
+  line-height: 1;
+}
+
+.clinic-demo {
+  border: 1px solid #bdcec3;
+  border-radius: 999px;
+  padding: .3rem .7rem;
+  background: #e9f1e9;
+  color: #275749;
+  font-size: .82rem;
+  font-weight: 650;
+}
+
+.clinic-hero {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  padding: clamp(1.4rem, 4vw, 2.65rem);
+  border-radius: 1.3rem;
+  background: linear-gradient(112deg, #123c34 25%, #1c6655 100%);
+  color: #edf9ef;
+}
+
+.clinic-hero::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  top: -12.75rem;
+  right: -7rem;
+  width: 27rem;
+  height: 27rem;
+  border: 2rem solid #a8dbbd22;
+  border-radius: 50%;
+  outline: 1px solid #effdf366;
+  outline-offset: 1.8rem;
+}
+
+.clinic-hero::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  right: 6rem;
+  bottom: -13rem;
+  width: 19rem;
+  height: 19rem;
+  border: 1px solid #d3f7dd66;
+  border-radius: 50%;
+}
+
+.clinic-hero h1 {
+  margin: 0;
+  padding: 0;
+  color: #fff;
+  font-size: clamp(2.1rem, 5.5vw, 3.3rem);
+  font-weight: 740;
+  letter-spacing: -.065em;
+  line-height: 1.04;
+}
+
+.clinic-hero p {
+  max-width: 36rem;
+  margin: .7rem 0 0;
+  color: #e1f3e6;
+  font-size: 1rem;
+}
+
+.st-key-conversation,
+.st-key-patient_panel,
+.st-key-appointments {
+  border-color: #d9e2d8;
+  border-radius: 1rem;
+  background: #fff;
+  box-shadow: 0 3px 12px #18383009;
+}
+
+.st-key-conversation h2,
+.st-key-appointments h2 {
+  font-size: 1.23rem;
+  letter-spacing: -.035em;
+}
+
+.st-key-conversation [data-testid="stChatMessage"] {
+  background: #f5f8f4;
+  border: 1px solid #e1e8de;
+  border-radius: .8rem;
+}
+
+.st-key-conversation [data-testid="stText"] > div {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.st-key-chat_actions button,
+.st-key-patient_panel button {
+  border-radius: .7rem;
+}
+
+.st-key-empty_visits {
+  padding: .9rem;
+  border: 1px dashed #c8d6cc;
+  border-radius: .75rem;
+  background: #f5f8f4;
+}
+
+@media (max-width: 640px) {
+  .stMain .block-container {
+    padding-inline: .9rem;
+  }
+
+  .clinic-hero::before {
+    opacity: .5;
+  }
+}
