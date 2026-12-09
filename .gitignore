@@ -9,3 +9,11 @@ __pycache__/
 data/
 *.sqlite3
 *.sqlite3-*
+*.db
+*.db-*
+*.sqlite
+
+# Editors
+.vscode/
+.idea/
+

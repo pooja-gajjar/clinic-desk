@@ -1,0 +1,333 @@
+"""Dialogue engine checks (Member 1).
+
+Run from the project root:
+    python3 -m unittest discover -s tests -v
+
+All tests run offline: rule-based NLU, template replies, the in-memory
+fake service and a fixed clock (Wed 9 Dec 2026, 08:00).
+"""
+import sys
+import unittest
+from datetime import date, datetime
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+
+from clinicdesk.dialogue import (  # noqa: E402
+    handle_message, understand_confirmation, understand_with_fallback)
+from clinicdesk.fake_service import FakeAppointmentService  # noqa: E402
+from clinicdesk.rule_nlu import (  # noqa: E402
+    classify_confirmation, resolve_date, rule_understand)
+
+NOW = datetime(2026, 12, 9, 8, 0)          # a Wednesday
+TODAY = NOW.date()
+FIND_RAO = "Is Dr. Rao free tomorrow morning?"
+BOOK_SECOND = "Book the second one."
+
+
+class ChatTestCase(unittest.TestCase):
+    """Base class: one fake service per test, plus a `say` helper."""
+
+    def setUp(self):
+        self.service = FakeAppointmentService(now=NOW)
+        self.states = {}
+
+    def say(self, message, patient="P100", new_chat=False, **kwargs):
+        state = None if new_chat else self.states.get(patient)
+        out = handle_message(message, patient, state, self.service,
+                             use_llm=False, **kwargs)
+        self.states[patient] = out["state"]
+        return out
+
+    def book_rao_10am(self, patient="P100"):
+        """Find -> choose 2nd -> yes. Returns the booking ID."""
+        self.say(FIND_RAO, patient)
+        self.say(BOOK_SECOND, patient)
+        out = self.say("yes", patient)
+        return out["details"]["booking"]["booking_id"]
+
+
+# ---------------------------------------------------------------------------
+# Rule-based understanding and dates
+# ---------------------------------------------------------------------------
+
+class TestRuleUnderstanding(unittest.TestCase):
+
+    def test_five_intents(self):
+        cases = {
+            FIND_RAO: "FIND_AVAILABILITY",
+            "What's my next appointment?": "VIEW_APPOINTMENT",
+            "Move that appointment to Friday": "RESCHEDULE_APPOINTMENT",
+            "Cancel booking A001.": "CANCEL_APPOINTMENT",
+            "Book Dr. Mehta tomorrow": "BOOK_APPOINTMENT",
+            "hello": "UNKNOWN",
+        }
+        for message, intent in cases.items():
+            with self.subTest(message=message):
+                self.assertEqual(rule_understand(message)["intent"], intent)
+
+    def test_entities_are_extracted(self):
+        entities = rule_understand(FIND_RAO)["entities"]
+        self.assertEqual(entities["doctor_name"], "Dr. Rao")
+        self.assertEqual(entities["date"], "tomorrow")
+        self.assertEqual(entities["time_preference"], "morning")
+        self.assertEqual(
+            rule_understand("cancel a001")["entities"]["booking_id"], "A001")
+
+    def test_slot_choice_uses_context(self):
+        ctx = {"workflow_intent": "FIND_AVAILABILITY", "offered_slots": [1, 2]}
+        result = rule_understand("the second one", ctx)
+        self.assertEqual(result["entities"]["slot_choice"], 2)
+        self.assertEqual(result["intent"], "FIND_AVAILABILITY")
+
+    def test_number_word_is_not_a_slot_choice(self):
+        entities = rule_understand("I need one appointment")["entities"]
+        self.assertIsNone(entities["slot_choice"])
+
+    def test_resolve_date(self):
+        cases = {
+            "tomorrow": date(2026, 12, 10),
+            "Friday": date(2026, 12, 11),
+            "next Monday": date(2026, 12, 14),
+            "wednesday": date(2026, 12, 16),     # same weekday -> next week
+            "12/12": date(2026, 12, 12),
+            "5/1": date(2027, 1, 5),             # already passed -> next year
+            "nonsense": None,
+        }
+        for phrase, expected in cases.items():
+            with self.subTest(phrase=phrase):
+                self.assertEqual(resolve_date(phrase, TODAY), expected)
+
+    def test_llm_failure_falls_back_to_rules(self):
+        # Nothing is listening on the Ollama port in tests, or if it
+        # is, use_llm=False forces the rules path.
+        _, source = understand_with_fallback(FIND_RAO, {}, use_llm=False)
+        self.assertEqual(source, "rules")
+
+
+# ---------------------------------------------------------------------------
+# Multi-turn memory
+# ---------------------------------------------------------------------------
+
+class TestMemoryAcrossTurns(ChatTestCase):
+
+    def test_missing_date_is_asked_and_doctor_is_remembered(self):
+        out = self.say("Is Dr. Rao free?")
+        self.assertEqual(out["details"]["act"], "ASK")
+        self.assertEqual(out["details"]["field"], "date")
+
+        out = self.say("tomorrow morning")
+        self.assertEqual(out["details"]["act"], "OFFER_SLOTS")
+        self.assertEqual(out["details"]["doctor_name"], "Dr. Rao")
+
+    def test_only_open_slots_in_time_order(self):
+        self.service.create_booking("P200", "S-D1-20261210-0900")
+        slots = self.say(FIND_RAO)["details"]["slots"]
+        starts = [s["start"] for s in slots]
+        self.assertEqual(starts, sorted(starts))
+        self.assertNotIn("2026-12-10T09:00:00", starts)
+
+    def test_book_the_second_one_picks_second_offered_slot(self):
+        offered = self.say(FIND_RAO)["details"]["slots"]
+        out = self.say(BOOK_SECOND)
+        self.assertEqual(out["details"]["act"], "CONFIRM")
+        self.assertEqual(out["details"]["pending"]["slot"], offered[1])
+
+    def test_unknown_doctor_lists_valid_doctors(self):
+        out = self.say("Is Dr. Sharma free tomorrow?")
+        self.assertEqual(out["details"]["reason"], "unknown")
+        self.assertIn("Dr. Rao", out["details"]["options"])
+
+    def test_choice_outside_list_is_rejected(self):
+        self.say(FIND_RAO)
+        out = self.say("option 9")
+        self.assertEqual(out["details"]["act"], "ASK")
+        self.assertEqual(out["details"]["reason"], "invalid")
+
+    def test_bare_choice_after_search_means_book(self):
+        offered = self.say(FIND_RAO)["details"]["slots"]
+        out = self.say("the third one")
+        self.assertEqual(out["details"]["act"], "CONFIRM")
+        self.assertEqual(out["details"]["pending"]["type"], "BOOK")
+        self.assertEqual(out["details"]["pending"]["slot"], offered[2])
+
+    def test_input_state_is_not_modified(self):
+        first = handle_message(FIND_RAO, "P100", None, self.service,
+                               use_llm=False)
+        before = repr(first["state"])
+        handle_message(BOOK_SECOND, "P100", first["state"], self.service,
+                       use_llm=False)
+        self.assertEqual(repr(first["state"]), before)
+
+
+# ---------------------------------------------------------------------------
+# Confirmation before every change
+# ---------------------------------------------------------------------------
+
+class TestConfirmation(ChatTestCase):
+
+    def test_nothing_is_written_before_yes(self):
+        self.say(FIND_RAO)
+        self.say(BOOK_SECOND)
+        self.assertEqual(self.service.bookings, {})
+
+        out = self.say("yes")
+        self.assertEqual(out["details"]["outcome"], "SUCCESS")
+        self.assertEqual(out["details"]["booking"]["booking_id"], "A001")
+        self.assertIn("A001", out["reply"])
+
+    def test_no_keeps_everything_unchanged(self):
+        self.say(FIND_RAO)
+        self.say(BOOK_SECOND)
+        out = self.say("no")
+        self.assertEqual(out["details"]["act"], "DECLINED")
+        self.assertEqual(self.service.bookings, {})
+
+    def test_unclear_reply_asks_again_offline(self):
+        self.say(FIND_RAO)
+        self.say(BOOK_SECOND)
+        out = self.say("book it")                    # no LLM available
+        self.assertTrue(out["details"].get("reask"))
+        self.assertTrue(out["state"]["awaiting_confirmation"])
+        self.assertEqual(self.service.bookings, {})
+
+    def test_change_during_confirmation_starts_new_search(self):
+        self.say(FIND_RAO)
+        self.say(BOOK_SECOND)
+        out = self.say("yes but at 11 AM")
+        self.assertEqual(out["details"]["act"], "OFFER_SLOTS")
+        self.assertEqual([s["start"] for s in out["details"]["slots"]],
+                         ["2026-12-10T11:00:00"])
+        self.assertEqual(self.service.bookings, {})
+
+    def test_cancel_needs_confirmation(self):
+        booking_id = self.book_rao_10am()
+        out = self.say(f"Cancel booking {booking_id}", new_chat=True)
+        self.assertEqual(out["details"]["act"], "CONFIRM")
+        self.assertEqual(self.service.bookings[booking_id].status, "CONFIRMED")
+        self.say("yes")
+        self.assertEqual(self.service.bookings[booking_id].status, "CANCELLED")
+
+
+class TestConfirmationClassifier(unittest.TestCase):
+    PENDING = {"type": "BOOK", "slot": {"slot_id": "S", "doctor_name": "Dr. Rao",
+                                        "start": "2026-12-10T10:00:00"}}
+
+    def classify(self, message, label=None, confidence=0.9, fail=False):
+        def fake_llm(msg, pending_text):
+            if fail:
+                raise OSError("Ollama down")
+            return {"label": label, "confidence": confidence}
+        return understand_confirmation(message, self.PENDING, llm=fake_llm)
+
+    def test_clear_words_use_rules(self):
+        self.assertTrue(classify_confirmation("Yes please"))
+        self.assertFalse(classify_confirmation("no thanks"))
+        self.assertIsNone(classify_confirmation("yes but at 11"))
+        self.assertEqual(self.classify("yes", "DECLINE"), ("CONFIRM", "rules"))
+
+    def test_llm_confirm_needs_high_confidence(self):
+        self.assertEqual(self.classify("sounds good", "CONFIRM", 0.95),
+                         ("CONFIRM", "llm"))
+        self.assertEqual(self.classify("i guess", "CONFIRM", 0.5),
+                         ("UNCLEAR", "llm"))
+
+    def test_llm_change_and_decline(self):
+        self.assertEqual(self.classify("yes but at 11", "CHANGE")[0], "CHANGE")
+        self.assertEqual(self.classify("leave it", "DECLINE")[0], "DECLINE")
+
+    def test_invalid_llm_label_falls_back(self):
+        self.assertEqual(self.classify("sounds good", "MAYBE"),
+                         ("UNCLEAR", "rules-offline"))
+
+    def test_ollama_down_never_confirms(self):
+        self.assertEqual(self.classify("sounds good", fail=True),
+                         ("UNCLEAR", "rules-offline"))
+        self.assertEqual(self.classify("make it Friday instead", fail=True),
+                         ("CHANGE", "rules-offline"))
+
+
+# ---------------------------------------------------------------------------
+# View, reschedule, cancel, and edge cases
+# ---------------------------------------------------------------------------
+
+class TestAppointmentWorkflows(ChatTestCase):
+
+    def test_new_chat_finds_earlier_booking(self):
+        booking_id = self.book_rao_10am()
+        out = self.say("What's my next appointment?", new_chat=True)
+        self.assertEqual(out["details"]["act"], "SHOW")
+        booking = out["details"]["bookings"][0]
+        self.assertEqual(booking["booking_id"], booking_id)
+        self.assertEqual(booking["doctor_name"], "Dr. Rao")
+        self.assertEqual(booking["start"], "2026-12-10T10:00:00")
+
+    def test_upcoming_list(self):
+        self.book_rao_10am()
+        out = self.say("Show my upcoming appointments", new_chat=True)
+        self.assertEqual(out["details"]["mode"], "list")
+
+    def test_reschedule_same_doctor_keeps_booking_id(self):
+        booking_id = self.book_rao_10am()
+        out = self.say("Move it to Friday with the same doctor.")
+        self.assertEqual(out["details"]["act"], "OFFER_SLOTS")
+        self.assertEqual(out["details"]["doctor_name"], "Dr. Rao")
+        self.assertEqual(out["details"]["date"], "2026-12-11")
+
+        self.say("the first one")
+        out = self.say("yes")
+        self.assertEqual(out["details"]["outcome"], "SUCCESS")
+        moved = self.service.bookings[booking_id]
+        self.assertEqual(moved.booking_id, booking_id)
+        self.assertEqual(moved.start, datetime(2026, 12, 11, 9, 0))
+
+    def test_other_patient_cannot_see_or_cancel(self):
+        booking_id = self.book_rao_10am("P100")
+        out = self.say(f"Cancel booking {booking_id}", patient="P200")
+        self.assertEqual(out["details"]["outcome"], "NOT_FOUND")
+        out = self.say("What's my next appointment?", patient="P200",
+                       new_chat=True)
+        self.assertEqual(out["details"]["outcome"], "NOT_FOUND")
+        self.assertEqual(self.service.bookings[booking_id].status, "CONFIRMED")
+
+    def test_unknown_booking_id(self):
+        out = self.say("Cancel booking A999")
+        self.assertEqual(out["details"]["outcome"], "NOT_FOUND")
+        self.assertIn("A999", out["reply"])
+
+    def test_slot_taken_before_confirmation_offers_alternatives(self):
+        self.say(FIND_RAO)
+        self.say(BOOK_SECOND)
+        slot_id = self.states["P100"]["pending_action"]["slot"]["slot_id"]
+        self.service.create_booking("P200", slot_id)     # P200 wins the race
+
+        out = self.say("yes")
+        self.assertEqual(out["details"]["outcome"], "SLOT_TAKEN")
+        alternatives = out["details"]["alternatives"]
+        self.assertTrue(alternatives)
+        self.assertNotIn(slot_id, [s["slot_id"] for s in alternatives])
+
+    def test_failed_reschedule_keeps_original(self):
+        booking_id = self.book_rao_10am()
+        self.say("Move it to Friday with the same doctor.")
+        self.say("the first one")
+        target = self.states["P100"]["pending_action"]["slot"]["slot_id"]
+        self.service.create_booking("P200", target)
+
+        out = self.say("yes")
+        self.assertEqual(out["details"]["outcome"], "SLOT_TAKEN")
+        self.assertEqual(out["details"]["original_booking"]["booking_id"],
+                         booking_id)
+        original = self.service.bookings[booking_id]
+        self.assertEqual(original.start, datetime(2026, 12, 10, 10, 0))
+        self.assertIn("unchanged", out["reply"])
+
+    def test_service_failure_is_reported(self):
+        self.service.fail = True
+        out = self.say(FIND_RAO)
+        self.assertEqual(out["details"]["outcome"], "SERVICE_FAILURE")
+        self.assertIn("Nothing was changed", out["reply"])
+
+
+if __name__ == "__main__":
+    unittest.main()
