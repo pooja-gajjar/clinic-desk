@@ -2,6 +2,22 @@
 
 ClinicDesk is a conversational front desk for a fictional outpatient clinic. The team will build a working application that finds, books, views, reschedules, and cancels appointments. A returning patient should be able to start a new chat and retrieve an earlier booking by choosing the same demo patient.
 
+## Module 2 database setup
+
+Run from the repository root with Python 3.9 or later. The database setup uses the standard library.
+
+```sh
+export CLINICDESK_DB_PATH="$PWD/data/clinicdesk.sqlite3"
+PYTHONPATH=src python3 -c 'from clinicdesk.database import initialize_database; print(initialize_database())'
+PYTHONPATH=src python3 -m unittest discover -s tests -p 'test_database.py' -v
+```
+
+The initialization command creates the parent directory and prints the database path. The default path is `data/clinicdesk.sqlite3`. In Prayogshala, set `CLINICDESK_DB_PATH` to a writable location that survives restarts and reuse that value on each launch.
+
+The seed creates demo patients `P100` and `P200`, plus Dr. Rao (`D001`), Dr. Shah (`D002`), and Dr. Mehta (`D003`). It adds future slots at 09:00, 11:00, 14:00, and 16:00 from today through the next six days using the machine's local time. Rerunning setup adds missing slots and preserves existing appointment records. The schema enforces one confirmed appointment per slot and preserves cancelled records.
+
+The UI can use [the terminal chat demo](scripts/demo_chat.py) as an example of calling the dialogue engine with the fake service. When the team connects SQLite, initialize the database at startup and pass its path to the appointment service.
+
 ## Start here
 
 1. Register the four members, choose the coordinator, and submit the project title, target users, problem statement, architecture, five scenarios, and planned Phase II extension for faculty approval.
