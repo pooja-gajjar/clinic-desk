@@ -14,7 +14,9 @@ python3 -m venv .venv
 
 Tell ClinicDesk what you need. The agent asks for missing details, offers available times, and asks you to confirm before it changes a booking. Open **Options** to start a new conversation or switch between demo patients P100 and P200.
 
-The UI demo stores fictional bookings in memory for the browser session. The SQLite service integration is a separate step.
+Open **Options → Chat history** to revisit conversations saved when you started a new chat or switched patients. History shows read-only transcripts for the selected patient. **Back to chat** returns to the active conversation.
+
+The UI demo keeps chats and fictional bookings in memory for the browser session. The SQLite service integration is a separate step.
 
 ### Enable local Ollama
 

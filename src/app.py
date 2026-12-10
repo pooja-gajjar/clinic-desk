@@ -1,7 +1,9 @@
 """Streamlit front desk for the fictional ClinicDesk demo."""
 
+from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
+from textwrap import shorten
 
 import streamlit as st
 
@@ -21,21 +23,57 @@ AGENT_IDENTITY = f"""
 </header>
 """
 
+Turn = tuple[str, str, dict]
+
+
+@dataclass(frozen=True)
+class ArchivedChat:
+    saved_at: datetime
+    turns: tuple[Turn, ...]
+
+    @property
+    def label(self) -> str:
+        title = shorten(self.turns[0][0], width=40, placeholder="…")
+        return f"{self.saved_at:%d %b, %H:%M} · {title}"
+
 
 def new_conversation() -> None:
-    st.session_state.dialogue_state = None
-    st.session_state.turns = []
+    session = st.session_state
+    if session.turns:
+        session.chat_history[session.chat_owner].append(
+            ArchivedChat(datetime.now(), tuple(session.turns))
+        )
+    session.chat_owner = session.patient_id
+    session.dialogue_state = None
+    session.turns = []
+    return_to_chat()
+
+
+def open_history(patient_id: str) -> None:
+    session = st.session_state
+    index = session.history_picker
+    session.history_picker = None
+    if (
+        patient_id == session.patient_id == session.chat_owner
+        and type(index) is int
+        and 0 <= index < len(session.chat_history[patient_id])
+    ):
+        session.history_view = index
+
+
+def return_to_chat() -> None:
+    st.session_state.history_view = None
 
 
 def submit(message: str, display_message: str | None = None, *, use_model: bool = True) -> None:
     message = message.strip()
-    if not message:
+    session = st.session_state
+    if not message or session.history_view is not None:
         return
 
-    session = st.session_state
     result = handle_message(
         message,
-        session.patient_id,
+        session.chat_owner,
         session.dialogue_state,
         session.appointments,
         use_llm=use_model and configured_model() is not None,
@@ -71,7 +109,24 @@ def render_header() -> None:
             )
             st.button("New conversation", icon=":material/add_comment:",
                       on_click=new_conversation, width="stretch")
-            st.caption("Demo bookings last for this browser session.")
+
+            patient_id = st.session_state.chat_owner
+            history = st.session_state.chat_history[patient_id]
+            if history:
+                st.selectbox(
+                    "Chat history",
+                    range(len(history) - 1, -1, -1),
+                    index=None,
+                    format_func=lambda index: f"Chat {index + 1} · {history[index].label}",
+                    placeholder="Open a past conversation",
+                    key="history_picker",
+                    on_change=open_history,
+                    args=(patient_id,),
+                )
+            else:
+                st.markdown("**Chat history**")
+                st.caption("No past conversations for this patient.")
+            st.caption("Chats and demo bookings last for this browser session.")
 
 
 def show_actions(details: dict) -> None:
@@ -97,7 +152,7 @@ def show_welcome() -> None:
         st.text(f"Hi, I’m {AGENT_NAME}, your ClinicDesk assistant. How can I help with your appointment today?")
 
 
-def show_turn(index: int, turn: tuple, interactive: bool) -> None:
+def show_turn(index: int, turn: Turn, interactive: bool) -> None:
     message, reply, details = turn
     with st.container(key=f"user_{index}"):
         with st.chat_message("user"):
@@ -116,18 +171,29 @@ def show_turn(index: int, turn: tuple, interactive: bool) -> None:
 
 
 def render_conversation() -> None:
-    turns = st.session_state.turns
+    session = st.session_state
+    reviewing = session.history_view is not None
+    turns = session.turns
+    if reviewing:
+        archived = session.chat_history[session.chat_owner][session.history_view]
+        turns = archived.turns
+        with st.container(horizontal=True, horizontal_alignment="distribute",
+                          vertical_alignment="center", key="history_header"):
+            st.caption(f"Past conversation · {archived.saved_at:%d %b, %H:%M}")
+            st.button("Back to chat", icon=":material/arrow_back:", on_click=return_to_chat)
+
     with st.container(height=480, border=False, autoscroll=True, key="chat_thread"):
         show_welcome()
         for index, turn in enumerate(turns):
-            show_turn(index, turn, interactive=index == len(turns) - 1)
+            show_turn(index, turn, interactive=not reviewing and index == len(turns) - 1)
 
-    st.chat_input(
-        f"Message {AGENT_NAME}…",
-        key="composer",
-        max_chars=500,
-        on_submit=submit_composer,
-    )
+    if not reviewing:
+        st.chat_input(
+            f"Message {AGENT_NAME}…",
+            key="composer",
+            max_chars=500,
+            on_submit=submit_composer,
+        )
 
 
 def main() -> None:
@@ -136,9 +202,15 @@ def main() -> None:
         page_icon=":material/local_hospital:",
         layout="centered",
     )
-    if "appointments" not in st.session_state:
-        st.session_state.appointments = FakeAppointmentService()
-        new_conversation()
+    session = st.session_state
+    if "appointments" not in session:
+        session.appointments = FakeAppointmentService()
+        session.dialogue_state = None
+        session.turns = []
+    if "chat_history" not in session:
+        session.chat_history = {patient: [] for patient in DEMO_PATIENTS}
+        session.chat_owner = session.get("patient_id", DEMO_PATIENTS[0])
+        session.history_view = None
 
     st.html(Path(__file__).with_name("ui.css"))
     render_header()
