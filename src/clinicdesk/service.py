@@ -10,8 +10,7 @@ Slot search and booking creation belong to Member 2. This class expects
     find_slots(path, doctor_id, on_date, time_preference=None, clock=None)
     create_booking(path, patient_id, slot_id, clock=None)
 
-both returning a ServiceResult. Until that module exists, those two
-operations report SERVICE_FAILURE.
+both returning a ServiceResult.
 """
 
 from __future__ import annotations
@@ -20,16 +19,10 @@ import sqlite3
 from datetime import date, datetime
 from typing import Optional
 
-from . import appointment_management
-from .contracts import MAX_UPCOMING, Clock, Doctor, Outcome, ServiceResult
+from . import appointment_management, booking
+from .contracts import MAX_UPCOMING, Clock, Doctor, ServiceResult
 from .database import (
     DatabasePath, current_time, database_session, initialize_database)
-
-try:
-    from . import booking as booking_module
-except ImportError:
-    booking_module = None
-
 
 class SqliteAppointmentService:
 
@@ -71,15 +64,11 @@ class SqliteAppointmentService:
 
     def find_slots(self, doctor_id: str, on_date: date,
                    time_preference: Optional[str] = None) -> ServiceResult:
-        if booking_module is None:
-            return self._not_ready()
-        return booking_module.find_slots(
+        return booking.find_slots(
             self.path, doctor_id, on_date, time_preference, clock=self.clock)
 
     def create_booking(self, patient_id: str, slot_id: str) -> ServiceResult:
-        if booking_module is None:
-            return self._not_ready()
-        return booking_module.create_booking(
+        return booking.create_booking(
             self.path, patient_id, slot_id, clock=self.clock)
 
     # Retrieval and changes
@@ -105,8 +94,3 @@ class SqliteAppointmentService:
     def cancel(self, patient_id: str, booking_id: str) -> ServiceResult:
         return appointment_management.cancel(
             self.path, patient_id, booking_id, clock=self.clock)
-
-    @staticmethod
-    def _not_ready() -> ServiceResult:
-        return ServiceResult(Outcome.SERVICE_FAILURE,
-                             message="Slot search and booking are not available yet.")

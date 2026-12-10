@@ -1,0 +1,115 @@
+.stMain .block-container,
+[data-testid="stBottomBlockContainer"] {
+  max-width: 46rem;
+  padding-inline: clamp(.8rem, 3vw, 1.5rem);
+}
+
+.stMain .block-container {
+  padding-top: 1.15rem;
+  padding-bottom: .25rem;
+}
+
+.st-key-agent_header {
+  padding: .55rem .15rem .85rem;
+  border-bottom: 1px solid #d9e4dc;
+}
+
+.agent-identity {
+  display: flex;
+  align-items: center;
+  gap: .7rem;
+}
+
+.clinic-mark {
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: 2.65rem;
+  height: 2.65rem;
+  border-radius: .95rem;
+  background: linear-gradient(135deg, #1b705a, #153e35);
+  box-shadow: 0 2px 9px #174d3b29;
+  color: #fff;
+  font-size: 1.85rem;
+  font-weight: 560;
+  line-height: 1;
+}
+
+.agent-identity h1 {
+  margin: 0;
+  padding: 0;
+  color: #183830;
+  font-size: 1.19rem;
+  font-weight: 740;
+  letter-spacing: -.045em;
+  line-height: 1.2;
+}
+
+.agent-identity p {
+  margin: .18rem 0 0;
+  color: #42685a;
+  font-size: .78rem;
+  line-height: 1.3;
+}
+
+.stMain div:has(> .st-key-chat_thread) {
+  height: max(12rem, calc(100dvh - 14rem));
+}
+
+.st-key-chat_thread {
+  padding: .15rem .22rem .5rem .15rem;
+}
+
+.st-key-chat_thread [data-testid="stChatMessage"] {
+  width: fit-content;
+  max-width: min(92%, 35rem);
+  padding: .75rem .9rem;
+  border: 1px solid #dae5dc;
+  border-radius: .35rem 1.1rem 1.1rem 1.1rem;
+  background: #fff;
+}
+
+.st-key-chat_thread [class*="st-key-user_"] [data-testid="stChatMessage"] {
+  margin-inline-start: auto;
+  flex-direction: row-reverse;
+  border: 1px solid #c6e0cc;
+  border-radius: 1.1rem .35rem 1.1rem 1.1rem;
+  background: #dceee0;
+}
+
+.st-key-chat_thread [data-testid="stChatMessageContent"] {
+  min-width: 0;
+}
+
+.st-key-chat_thread [data-testid="stChatMessageAvatarUser"] {
+  display: none;
+}
+
+.st-key-chat_thread [data-testid="stText"] > div {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.st-key-chat_thread button {
+  min-height: 2.2rem;
+  border-radius: 999px;
+}
+
+[data-testid="stChatInput"] {
+  border-radius: 1rem;
+}
+
+@media (max-width: 480px) {
+  .stMain .block-container {
+    padding-top: .65rem;
+  }
+
+  .stMain div:has(> .st-key-chat_thread) {
+    height: max(12rem, calc(100dvh - 13.25rem));
+  }
+
+  .st-key-chat_thread [data-testid="stChatMessage"] {
+    max-width: 96%;
+    padding: .6rem .7rem;
+  }
+}

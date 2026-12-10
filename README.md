@@ -1,106 +1,141 @@
-# ClinicDesk Phase I
+# ClinicDesk
 
-ClinicDesk is a conversational front desk for a fictional outpatient clinic. The team will build a working application that finds, books, views, reschedules, and cancels appointments. A returning patient should be able to start a new chat and retrieve an earlier booking by choosing the same demo patient.
+ClinicDesk is a conversational front desk for a fictional outpatient clinic. Patients chat with **Mira** to find available times, book a visit, view upcoming appointments, reschedule, or cancel. Mira asks for missing details and waits for confirmation before changing a booking.
 
-## Module 2 database setup
+Streamlit provides the chat interface, and SQLite stores appointment records. The app runs with rules and templates out of the box. A local Ollama model can interpret requests and rephrase availability and appointment summaries.
 
-Run from the repository root with Python 3.9 or later. The database setup uses the standard library.
+## Quick start
+
+Use Git and Python 3.11 or later. The commands below use Python 3.12, which was tested locally with Streamlit 1.68.0.
 
 ```sh
-export CLINICDESK_DB_PATH="$PWD/data/clinicdesk.sqlite3"
-PYTHONPATH=src python3 -c 'from clinicdesk.database import initialize_database; print(initialize_database())'
-PYTHONPATH=src python3 -m unittest discover -s tests -p 'test_database.py' -v
+git clone https://github.com/pooja-gajjar/clinic-desk.git
+cd clinic-desk
+# If working from a feature branch, check out that branch before continuing.
+python3.12 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python -m streamlit run src/app.py --server.address=127.0.0.1
 ```
 
-The initialization command creates the parent directory and prints the database path. The default path is `data/clinicdesk.sqlite3`. In Prayogshala, set `CLINICDESK_DB_PATH` to a writable location that survives restarts and reuse that value on each launch.
+Open [http://127.0.0.1:8501](http://127.0.0.1:8501). If you already have the repository, start from its root and skip the clone. On Windows, create the environment with `py -3.12 -m venv .venv` and use `.venv\Scripts\python.exe` in the remaining commands.
 
-The seed creates demo patients `P100` and `P200`, plus Dr. Rao (`D001`), Dr. Shah (`D002`), and Dr. Mehta (`D003`). It adds future slots at 09:00, 11:00, 14:00, and 16:00 from today through the next six days using the machine's local time. Rerunning setup adds missing slots and preserves existing appointment records. The schema enforces one confirmed appointment per slot and preserves cancelled records.
+Start by asking for a visit with Dr. Rao tomorrow morning. Mira offers available times and asks you to confirm your choice. **Options** lets you start a new conversation, switch between demo patients `P100` and `P200`, or revisit a past chat for the selected patient.
 
-The UI can use [the terminal chat demo](scripts/demo_chat.py) as an example of calling the dialogue engine with the fake service. When the team connects SQLite, initialize the database at startup and pass its path to the appointment service.
+### Configuration
 
-## Start here
+Set these environment variables before starting Streamlit. [.env.example](.env.example) lists them for reference.
 
-1. Register the four members, choose the coordinator, and submit the project title, target users, problem statement, architecture, five scenarios, and planned Phase II extension for faculty approval.
-2. Create a shared GitHub repository from this scaffold. Fill in the names and registration numbers in [CONTRIBUTIONS.md](CONTRIBUTIONS.md). Each member should use their own branch and commit the work and checks they perform.
-3. Check the Python version and Streamlit access in BITS Prayogshala. Use Python, SQLite, Streamlit, and the Python standard library for automated checks. Record the tested versions and installation steps here once the team has verified them.
-4. Agree on the interfaces and demo records below before building. Use three fictional doctors, two fictional patients such as P100 and P200, and seven days of appointment slots.
-5. Pick a persistent lab location for the SQLite file. Put its location in the runtime setting shown in [.env.example](.env.example). Each developer can work with a separate local database. Use one shared database file across the two launches in the restart demo.
-
-## Architecture and interfaces
-
-The Streamlit chat sends each message to the dialogue engine with the selected demo patient and current conversation state. The dialogue engine calls Python appointment tools that read or write SQLite. The response generator phrases eligible replies from structured results. When a local Ollama model is configured, it can generate the opening wording. Appointment times, identifiers, and action results come directly from the appointment tools. Use a template if the model times out or produces unsuitable wording.
-
-Keep the offered slots, current booking, and pending confirmation in the chat session. Keep appointment records in SQLite so a new chat can look them up. A new conversation clears the chat state and retains the booking data.
-
-Agree on these contracts in the first team meeting:
-
-| Boundary | Agree on |
-| --- | --- |
-| Chat to dialogue | One message, selected patient, and conversation state in. A reply, verified details, and updated state out. |
-| Dialogue to appointment tools | Operations for finding slots, creating a booking, viewing the next or upcoming appointments, rescheduling, and cancelling. Use the selected patient ID for every booking lookup or change. |
-| Appointment tools to dialogue | Stable doctor, slot, patient, and booking identifiers. Expected outcomes include success, slot taken, appointment not found, and service failure. |
-| Data and initialization | Seed fictional records only. Repeated startup preserves existing bookings. SQLite allows one confirmed booking per slot and preserves the original appointment if a reschedule fails. |
-
-Save the agreed architecture diagram, interfaces, and data model in `docs/`. Agree on sample IDs, dates, how a confirmation is phrased, and what the UI displays for a pending or failed action.
-
-## Individual work for four members
-
-### Member 1 — Dialogue and response generation
-
-1. Implement the dialogue engine in `src/clinicdesk/dialogue.py`. Recognize the five intents and extract the doctor, date, slot choice, or booking ID. Ask a focused question when a detail is missing.
-2. Track numbered slot options and the active booking across messages. Handle “Book the second one” and “Move it to Friday with the same doctor.” Ask for separate confirmation before booking, rescheduling, or cancelling.
-3. Implement the response generator in `src/clinicdesk/response_generator.py`. Use a local Ollama model for eligible wording, keep the facts from the backend intact, and implement a template fallback.
-4. Start with a fake appointment service so you can build before SQLite is ready. Write dialogue and response checks in `tests/`. In the recording, show memory across turns, confirmation before a change, and the model fallback.
-
-### Member 2 — SQLite, availability, and booking
-
-1. Create the database, seed records, and runtime settings in `src/clinicdesk/database.py`, `schema.sql`, and `config.py`. Share the schema and demo IDs with Member 3 early.
-2. Implement available slot search and booking creation in `src/clinicdesk/booking.py`. Return only future open slots and enforce one confirmed booking per slot in SQLite. Return the booking ID after the write succeeds.
-3. Configure a stable SQLite path in Prayogshala. Verify that restarting the app or rerunning the seed preserves bookings. Use an injectable clock or a fixed test date for repeatable checks.
-4. Work directly with a local SQLite file while the dialogue and UI are in progress. Own the storage and booking checks. In the recording, show that booking reserves a slot and that a second patient cannot book the same slot.
-
-### Member 3 — Appointment retrieval and changes
-
-1. Write the shared appointment types and method signatures in `src/clinicdesk/contracts.py` with input from the other members. Implement the service in `src/clinicdesk/service.py` and booking lookup and changes in `src/clinicdesk/appointment_management.py`.
-2. Implement lookup by booking ID, the next confirmed appointment, and a list of up to five upcoming confirmed appointments sorted by time. Scope every lookup and change to the selected patient.
-3. Implement rescheduling in one transaction that keeps the booking ID. Preserve the original slot if the new slot becomes unavailable. Cancel by updating the booking status so the record remains and its slot becomes available.
-4. Start with the agreed schema and your own temporary fixture database. Cover unknown IDs, the other demo patient, and a slot conflict in your checks. In the recording, show a returning-patient lookup, a reschedule, and a cancellation.
-
-### Member 4 — Chat interface, integration, and evaluation
-
-1. Build the Streamlit entry point in `src/app.py`. Add demo patient selection, chat history, a new conversation control, and clear confirmation, success, and failure messages.
-2. Build the UI against a fake dialogue function while Member 1 builds the real engine. Wire the read-only availability flow through the whole app first. Then integrate the confirmed writes and appointment lookups.
-3. Write the integrated scenario checks in `tests/test_scenarios.py`. Run the five workflows, two negative cases, and the restart demonstration using actual results from Prayogshala.
-4. Organize screenshots, transcripts, and the expected versus actual test table in `evidence/`. In the recording, demonstrate app startup, the restart sequence, and graceful handling of a failed operation.
-
-## Five use cases and expected results
-
-| Scenario | Example message | What to verify |
+| Variable | Default | Purpose |
 | --- | --- | --- |
-| Find availability | “Is Dr. Rao free tomorrow morning?” | Only open slots are shown in time order. If the date is missing, the bot asks for it and remembers the doctor. |
-| Book | “Book the second one.” | The bot selects the second option it showed, waits for confirmation, then saves the booking and returns its ID. |
-| View | “What’s my next appointment?” | In a fresh chat after restarting, the same patient gets the earlier booking ID and the correct doctor, date, and time. |
-| Reschedule | “Move that appointment to Friday with the same doctor.” | The bot retains the booking and doctor, offers Friday slots, and updates the booking after confirmation while keeping its ID. |
-| Cancel | “Cancel booking A001.” | The bot confirms which booking will be cancelled, then frees the slot and retains the cancellation record. Use the ID from your demo. |
+| `CLINICDESK_DB_PATH` | `data/clinicdesk.sqlite3` | SQLite file. Reuse a writable, persistent path to keep bookings across restarts. Relative paths resolve from the repository root. |
+| `CLINICDESK_LLM_MODEL` | Unset | Set to an installed Ollama model name to enable model-assisted chat. |
+| `CLINICDESK_LLM_TIMEOUT` | 20 seconds for intent, 8 seconds for wording | Override both model request timeouts with a positive number of seconds. |
 
-**Edge cases.** Try an unknown booking ID and a slot that another demo patient takes before confirmation. For the conflict, show an alternative and verify that the original booking still exists if the operation was a reschedule. Record actual outputs and whether each scenario passed.
+The app initializes SQLite on startup and seeds two fictional patients, three fictional doctors, and upcoming slots. It adds missing slots without overwriting existing appointments. Bookings persist across restarts when the database path stays the same. Current and archived chats live in the browser session.
 
-**Persistence demo.** Book as P100, record the booking ID, close the app, and restart it using the same SQLite file. Select P100 and retrieve the same booking. Then select P200 and verify that P100’s booking stays out of the result. Run “Show my upcoming appointments” as another check within the view scenario.
+### Optional Ollama setup
 
-## Integration and submission
+Install [Ollama](https://ollama.com/download) on the same host as Streamlit and start it with the default loopback address. If it is already running, skip `ollama serve`. Otherwise, run it in a separate terminal.
 
-| Date | Team checkpoint |
+```sh
+ollama serve
+```
+
+With Ollama running, pull the model and launch ClinicDesk from the repository root.
+
+```sh
+ollama pull qwen2.5:3b
+CLINICDESK_LLM_MODEL=qwen2.5:3b \
+  .venv/bin/python -m streamlit run src/app.py --server.address=127.0.0.1
+```
+
+ClinicDesk calls [Ollama's chat API](https://docs.ollama.com/api/chat) on `127.0.0.1:11434`. SQLite supplies booking details, and the dialogue engine handles confirmation. If the model is missing, slow, or returns invalid output, the app falls back to rules and templates.
+
+## Deployment
+
+### Self-host with persistent appointments
+
+Run one Streamlit instance on a Linux host with a persistent local disk. Check out the branch or release that contains the Streamlit UI and follow the environment setup in [Quick start](#quick-start). Make the database directory writable by the account that runs the app. Keep the same database path when upgrading or restarting.
+
+```sh
+cd /opt/clinicdesk
+export CLINICDESK_DB_PATH=/var/lib/clinicdesk/clinicdesk.sqlite3
+.venv/bin/python -m streamlit run src/app.py \
+  --server.address=127.0.0.1 \
+  --server.port=8501 \
+  --server.headless=true
+```
+
+On a host that uses systemd, create `/etc/systemd/system/clinicdesk.service` with the following content. Create the `clinicdesk` service account first and give it read and execute access to the checkout and virtual environment. `StateDirectory` creates the writable database directory for it.
+
+```ini
+[Unit]
+Description=ClinicDesk Streamlit
+After=network.target
+
+[Service]
+User=clinicdesk
+WorkingDirectory=/opt/clinicdesk
+StateDirectory=clinicdesk
+StateDirectoryMode=0750
+Environment=CLINICDESK_DB_PATH=/var/lib/clinicdesk/clinicdesk.sqlite3
+ExecStart=/opt/clinicdesk/.venv/bin/python -m streamlit run src/app.py --server.address=127.0.0.1 --server.port=8501 --server.headless=true
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target
+```
+
+```sh
+sudo systemctl daemon-reload
+sudo systemctl enable --now clinicdesk
+curl --fail http://127.0.0.1:8501/_stcore/health
+```
+
+Use an HTTPS reverse proxy that supports WebSocket upgrades to share the app. Add access control at the proxy for a private demo. Demo patient IDs are selectors, and the app has no patient authentication. Use fictional records only. Keep regular SQLite backups and use the health endpoint to check that Streamlit is responding. See [Streamlit server configuration](https://docs.streamlit.io/develop/api-reference/configuration/config.toml).
+
+To enable Ollama on this host, follow [Optional Ollama setup](#optional-ollama-setup) and keep port `11434` on loopback. Add `Environment=CLINICDESK_LLM_MODEL=qwen2.5:3b` to the service, then run `sudo systemctl daemon-reload` and `sudo systemctl restart clinicdesk`.
+
+### Streamlit Community Cloud demo
+
+In [Streamlit Community Cloud](https://docs.streamlit.io/deploy/streamlit-community-cloud/deploy-your-app/deploy), pick this repository, select the branch with the app, and set the entrypoint to `src/app.py`. Select Python 3.12 in Advanced settings. Leave Ollama disabled for this setup. Use self-hosting with persistent storage when bookings need to survive host rebuilds.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    UI["Streamlit chat"] --> Dialogue["Dialogue engine"]
+    Dialogue --> Service["Appointment service"]
+    Service --> SQLite[("SQLite")]
+    Dialogue -. "Optional intent and wording" .-> Ollama["Local Ollama"]
+```
+
+The dialogue engine tracks offered slots and pending confirmations. The appointment service scopes each booking operation to the selected demo patient. SQLite enforces one confirmed booking per slot. A reschedule keeps the booking ID, and a failed reschedule preserves the original slot.
+
+| Path | Purpose |
 | --- | --- |
-| **7 December** | Confirm scope, lab access, module interfaces, schema, and demo data. |
-| **8 December** | Build in parallel. Integrate one read path early, then connect booking and appointment changes. |
-| **9 December** | Run the five demo cases, both edge cases, and the restart check. Collect evidence and record the team walkthrough. |
-| **10 December** | Reproduce the setup from the README, verify access to the recording, and finalize the report and repository snapshot. |
+| [`src/app.py`](src/app.py) | Mira chat interface, patient selection, and chat history |
+| [`src/clinicdesk/dialogue.py`](src/clinicdesk/dialogue.py) | Intent handling, conversation state, and confirmation |
+| [`src/clinicdesk/service.py`](src/clinicdesk/service.py) | Appointment service API |
+| [`src/clinicdesk/database.py`](src/clinicdesk/database.py) | SQLite initialization and fictional seed records |
+| [`src/clinicdesk/booking.py`](src/clinicdesk/booking.py) and [`appointment_management.py`](src/clinicdesk/appointment_management.py) | Availability, creation, lookup, rescheduling, and cancellation |
+| [`src/clinicdesk/ollama.py`](src/clinicdesk/ollama.py) | Local model requests |
+| [`tests/`](tests/) | Dialogue, response, and SQLite tests |
 
-Before submitting:
+## Development
 
-- Document the actual installation, run, and test commands in this README. Add the tested dependencies to `requirements.txt`. Record the exact model identifier and settings if you use Ollama.
-- Add the technical report PDF under `report/` with the filename `Group_[ID]_A1_PhaseI_Report.pdf`. Include the approved scope, labeled architecture diagrams, design choices, five transcripts, test results, limitations, references, and meaningful AI assistance.
-- Keep the GitHub snapshot identifiable with the `assignment-1` tag. Include the repository and Microsoft Stream links in the report.
-- Record a **12–20 minute** Stream walkthrough. Each member should explain and run their own component, name one challenge and its resolution, and add their files, commit, and timestamp to [CONTRIBUTIONS.md](CONTRIBUTIONS.md). Put the verified institutional link in `STREAM_LINK.txt`.
+Run the standard library test suite from the repository root. The tests use temporary databases and do not need a running model.
 
-**Phase II extension.** Add retrieval over fictional clinic policies for questions about opening hours, check-in, and cancellations. A waitlist or simulated reminders can build on the same appointment service.
+```sh
+PYTHONPATH=src .venv/bin/python -m unittest discover -s tests -v
+```
+
+For a terminal-only example of the dialogue flow, run `.venv/bin/python scripts/demo_chat.py`. It uses an in-memory fake service with its own demo schedule.
+
+## Contributors
+
+| Name | BITS ID | GitHub account | GitHub user ID |
+| --- | --- | --- | ---: |
+| Pooja Gajjar | `2025AA05157` | [@pooja-gajjar](https://github.com/pooja-gajjar) | 49334670 |
+| Pradeep M Kodavoor | `2025AA05158` | [@pradeep-kodavoor](https://github.com/pradeep-kodavoor) | 30633187 |
+| Nishant Choudhary | `2025AB05013` | [@Code-Nishant](https://github.com/Code-Nishant) | 87940978 |
