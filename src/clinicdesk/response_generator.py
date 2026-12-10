@@ -28,7 +28,7 @@ LLM_TIMEOUT_SECONDS = 8
 # Rephrase informational openings while keeping questions and outcomes verbatim.
 LLM_ELIGIBLE_ACTS = {"OFFER_SLOTS", "SHOW"}
 
-FACT_RE = re.compile(r"[A-Z]\d{3}|\d{1,2}:\d{2}\s?[AP]M|Dr\. [A-Z][a-z]+|\d+")
+FACT_RE = re.compile(r"[A-Z]\d{3,}|\d{1,2}:\d{2}\s?[AP]M|Dr\. [A-Z][a-z]+|\d+")
 
 
 # ---------------------------------------------------------------------------

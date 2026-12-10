@@ -25,7 +25,7 @@ import re
 from datetime import date, datetime
 from typing import Optional
 
-from clinicdesk.fake_service import Booking, Outcome, ServiceResult, Slot
+from clinicdesk.contracts import Booking, Outcome, ServiceResult, Slot
 from clinicdesk.rule_nlu import resolve_date
 
 # Act names (shared with response_generator.py)

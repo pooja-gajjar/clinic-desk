@@ -16,7 +16,7 @@ Tell ClinicDesk what you need. The agent asks for missing details, offers availa
 
 Open **Options → Chat history** to revisit conversations saved when you started a new chat or switched patients. History shows read-only transcripts for the selected patient. **Back to chat** returns to the active conversation.
 
-The UI demo keeps chats and fictional bookings in memory for the browser session. The SQLite service integration is a separate step.
+Chat history lasts for the browser session. Booking records are stored in SQLite, so the same demo patient can retrieve them after restarting the app with the same database path.
 
 ### Enable local Ollama
 
@@ -27,6 +27,22 @@ CLINICDESK_LLM_MODEL=qwen2.5:3b .venv/bin/python -m streamlit run src/app.py
 ```
 
 Ollama interprets requests and can rephrase the opening of an availability or appointment summary. Follow-up questions and booking outcomes use fixed wording, and the chat requires a clear confirmation before writing. A missing or unresponsive model falls back to rules and templates. Leave `CLINICDESK_LLM_MODEL` unset for the offline demo. To override the per-request timeout, set `CLINICDESK_LLM_TIMEOUT` in seconds.
+
+## Module 2 database setup
+
+Run from the repository root with Python 3.9 or later. The database setup uses the standard library.
+
+```sh
+export CLINICDESK_DB_PATH="$PWD/data/clinicdesk.sqlite3"
+PYTHONPATH=src python3 -c 'from clinicdesk.database import initialize_database; print(initialize_database())'
+PYTHONPATH=src python3 -m unittest discover -s tests -p 'test_database.py' -v
+```
+
+The initialization command creates the parent directory and prints the database path. The default path is `data/clinicdesk.sqlite3`. In Prayogshala, set `CLINICDESK_DB_PATH` to a writable location that survives restarts and reuse that value on each launch.
+
+The seed creates demo patients `P100` and `P200`, plus Dr. Rao (`D001`), Dr. Shah (`D002`), and Dr. Mehta (`D003`). It adds future slots at 09:00, 11:00, 14:00, and 16:00 from today through the next six days using the machine's local time. Rerunning setup adds missing slots and preserves existing appointment records. The schema enforces one confirmed appointment per slot and preserves cancelled records.
+
+Streamlit initializes this database at startup. The [terminal chat demo](scripts/demo_chat.py) uses the fake appointment service and its own demo schedule.
 
 ## Start here
 

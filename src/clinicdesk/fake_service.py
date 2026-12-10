@@ -9,128 +9,18 @@ The dialogue engine only talks to an object that satisfies the
 `FakeAppointmentService` (in-memory). Later it becomes the real
 `service.py` from Member 3. The dialogue code does not change.
 
-NOTE: `Slot`, `Booking`, `Outcome`, `ServiceResult` and the protocol are a
-draft of what should live in Member 3's `contracts.py`. Once that file
-exists, import these names from there and delete the copies here.
+The shared types, protocol and time filter are imported from contracts.py.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field, replace
+from dataclasses import replace
 from datetime import date, datetime, time, timedelta
-from enum import Enum
-from typing import Optional, Protocol
+from typing import Optional
 
-
-# ---------------------------------------------------------------------------
-# Shared types (draft contract)
-# ---------------------------------------------------------------------------
-
-class Outcome(str, Enum):
-    """Every service call reports exactly one of these outcomes."""
-    SUCCESS = "SUCCESS"
-    SLOT_TAKEN = "SLOT_TAKEN"
-    NOT_FOUND = "NOT_FOUND"
-    SERVICE_FAILURE = "SERVICE_FAILURE"
-
-
-@dataclass(frozen=True)
-class Doctor:
-    doctor_id: str
-    name: str            # e.g. "Dr. Rao"
-    specialty: str
-
-
-@dataclass(frozen=True)
-class Slot:
-    slot_id: str
-    doctor_id: str
-    doctor_name: str
-    start: datetime
-
-
-@dataclass(frozen=True)
-class Booking:
-    booking_id: str
-    patient_id: str
-    slot_id: str
-    doctor_id: str
-    doctor_name: str
-    start: datetime
-    status: str = "CONFIRMED"     # or "CANCELLED"
-
-
-@dataclass
-class ServiceResult:
-    """Uniform return value: an outcome plus optional data."""
-    outcome: Outcome
-    booking: Optional[Booking] = None
-    bookings: list[Booking] = field(default_factory=list)
-    slots: list[Slot] = field(default_factory=list)
-    message: str = ""
-
-    @property
-    def ok(self) -> bool:
-        return self.outcome == Outcome.SUCCESS
-
-
-class AppointmentService(Protocol):
-    """The only interface the dialogue engine is allowed to use.
-
-    Every booking lookup or change takes `patient_id`, so one patient
-    can never see or change another patient's booking.
-    """
-
-    def find_doctor(self, name: str) -> Optional[Doctor]: ...
-    def list_doctors(self) -> list[Doctor]: ...
-    def find_slots(self, doctor_id: str, on_date: date,
-                   time_preference: Optional[str] = None) -> ServiceResult: ...
-    def create_booking(self, patient_id: str, slot_id: str) -> ServiceResult: ...
-    def get_booking(self, patient_id: str, booking_id: str) -> ServiceResult: ...
-    def next_appointment(self, patient_id: str) -> ServiceResult: ...
-    def upcoming_appointments(self, patient_id: str,
-                              limit: int = 5) -> ServiceResult: ...
-    def reschedule(self, patient_id: str, booking_id: str,
-                   new_slot_id: str) -> ServiceResult: ...
-    def cancel(self, patient_id: str, booking_id: str) -> ServiceResult: ...
-
-
-# ---------------------------------------------------------------------------
-# Time-of-day filtering (shared helper)
-# ---------------------------------------------------------------------------
-
-TIME_WINDOWS = {
-    "morning": (time(8, 0), time(12, 0)),
-    "afternoon": (time(12, 0), time(17, 0)),
-    "evening": (time(17, 0), time(21, 0)),
-}
-
-
-def _parse_clock(text: str) -> Optional[time]:
-    """'11 AM', '3:30 pm' -> time; anything else -> None."""
-    import re
-    m = re.fullmatch(r"\s*(\d{1,2})(?::(\d{2}))?\s*([ap]m)\s*", text.lower())
-    if not m:
-        return None
-    hour = int(m.group(1)) % 12 + (12 if m.group(3) == "pm" else 0)
-    return time(hour, int(m.group(2) or 0))
-
-
-def matches_time_preference(start: datetime, preference: Optional[str]) -> bool:
-    """True if the slot fits 'morning'/'afternoon'/'evening' or '11 AM'.
-
-    An exact time keeps only the slot starting at that time.
-    Unrecognised preferences are not filtered.
-    """
-    if not preference:
-        return True
-    window = TIME_WINDOWS.get(preference.strip().lower())
-    if window is not None:
-        return window[0] <= start.time() < window[1]
-    exact = _parse_clock(preference)
-    if exact is not None:
-        return start.time() == exact
-    return True
+from clinicdesk.contracts import (
+    AppointmentService, Booking, Doctor, Outcome, ServiceResult, Slot,
+    matches_time_preference)
 
 
 # ---------------------------------------------------------------------------

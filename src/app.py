@@ -1,5 +1,6 @@
 """Streamlit front desk for the fictional ClinicDesk demo."""
 
+import sqlite3
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -7,12 +8,14 @@ from textwrap import shorten
 
 import streamlit as st
 
+from clinicdesk.database import DEMO_PATIENTS
 from clinicdesk.dialogue import handle_message
-from clinicdesk.fake_service import DEMO_PATIENTS, FakeAppointmentService
 from clinicdesk.ollama import configured_model
+from clinicdesk.service import SqliteAppointmentService
 
 
 AGENT_NAME = "Mira"
+PATIENT_IDS = tuple(patient_id for patient_id, _ in DEMO_PATIENTS)
 AGENT_IDENTITY = f"""
 <header class="agent-identity">
   <span class="clinic-mark" aria-hidden="true">+</span>
@@ -39,11 +42,11 @@ class ArchivedChat:
 
 def new_conversation() -> None:
     session = st.session_state
-    if session.turns:
+    if session.get("turns"):
         session.chat_history[session.chat_owner].append(
             ArchivedChat(datetime.now(), tuple(session.turns))
         )
-    session.chat_owner = session.patient_id
+    session.chat_owner = session.get("patient_id", session.chat_owner)
     session.dialogue_state = None
     session.turns = []
     return_to_chat()
@@ -105,7 +108,7 @@ def render_header() -> None:
         st.html(AGENT_IDENTITY, width="content")
         with st.popover("Options", icon=":material/more_horiz:", key="chat_options"):
             st.selectbox(
-                "Demo patient", DEMO_PATIENTS, key="patient_id", on_change=new_conversation
+                "Demo patient", PATIENT_IDS, key="patient_id", on_change=new_conversation
             )
             st.button("New conversation", icon=":material/add_comment:",
                       on_click=new_conversation, width="stretch")
@@ -126,7 +129,7 @@ def render_header() -> None:
             else:
                 st.markdown("**Chat history**")
                 st.caption("No past conversations for this patient.")
-            st.caption("Chats and demo bookings last for this browser session.")
+            st.caption("Chat history lasts for this browser session.")
 
 
 def show_actions(details: dict) -> None:
@@ -203,14 +206,17 @@ def main() -> None:
         layout="centered",
     )
     session = st.session_state
-    if "appointments" not in session:
-        session.appointments = FakeAppointmentService()
-        session.dialogue_state = None
-        session.turns = []
     if "chat_history" not in session:
-        session.chat_history = {patient: [] for patient in DEMO_PATIENTS}
-        session.chat_owner = session.get("patient_id", DEMO_PATIENTS[0])
+        session.chat_history = {patient: [] for patient in PATIENT_IDS}
+        session.chat_owner = session.get("patient_id", PATIENT_IDS[0])
         session.history_view = None
+    if not isinstance(session.get("appointments"), SqliteAppointmentService):
+        try:
+            session.appointments = SqliteAppointmentService()
+        except (sqlite3.Error, OSError):
+            st.error("The appointment service is unavailable. Please try again.")
+            st.stop()
+        new_conversation()
 
     st.html(Path(__file__).with_name("ui.css"))
     render_header()

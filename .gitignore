@@ -9,11 +9,24 @@ __pycache__/
 data/
 *.sqlite3
 *.sqlite3-*
+
+# IDE and editor files
+.idea/
+.vscode/
+*.swp
+
+# Python tooling
+*.egg-info/
+.mypy_cache/
+.coverage
+htmlcov/
+.ipynb_checkpoints/
+
+# SQLite files and journals (database lives outside the repo)
 *.db
 *.db-*
 *.sqlite
+*.sqlite-*
 
-# Editors
-.vscode/
-.idea/
-
+# Streamlit local secrets
+.streamlit/secrets.toml

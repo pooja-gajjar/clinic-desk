@@ -45,7 +45,7 @@ INTENT_PATTERNS = [
 ]
 
 DOCTOR_RE = re.compile(r"\bdr\.?\s*([a-z]+)", re.IGNORECASE)
-BOOKING_RE = re.compile(r"\b([a-z]\d{3})\b", re.IGNORECASE)
+BOOKING_RE = re.compile(r"\b([a-z]\d{3,})\b", re.IGNORECASE)
 TIME_RE = re.compile(r"\b(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b", re.IGNORECASE)
 DATE_ISO_RE = re.compile(r"\b(\d{4}-\d{2}-\d{2})\b")
 # Day/month format, e.g. "12/12" or "5-1"
