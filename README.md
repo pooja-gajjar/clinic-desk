@@ -134,8 +134,8 @@ For a terminal-only example of the dialogue flow, run `.venv/bin/python scripts/
 
 ## Contributors
 
-| Name | GitHub account | GitHub user ID |
-| --- | --- | ---: |
-| Pooja | [@pooja-gajjar](https://github.com/pooja-gajjar) | 49334670 |
-| Pradeep Madhava Kodavoor | [@pradeep-kodavoor](https://github.com/pradeep-kodavoor) | 30633187 |
-| Nishant Choudhary | [@Code-Nishant](https://github.com/Code-Nishant) | 87940978 |
+| Name | BITS ID | GitHub account | GitHub user ID |
+| --- | --- | --- | ---: |
+| Pooja | — | [@pooja-gajjar](https://github.com/pooja-gajjar) | 49334670 |
+| Pradeep M Kodavoor | `2025AA05158` | [@pradeep-kodavoor](https://github.com/pradeep-kodavoor) | 30633187 |
+| Nishant Choudhary | — | [@Code-Nishant](https://github.com/Code-Nishant) | 87940978 |
