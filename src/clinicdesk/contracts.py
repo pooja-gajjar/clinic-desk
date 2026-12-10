@@ -1,184 +1,140 @@
 """Shared appointment types and service interface for ClinicDesk.
 
-DRAFT for team agreement (Member 3). Every module that crosses a boundary
-uses these types:
-
     Chat (app.py) -> Dialogue (dialogue.py) -> AppointmentService (service.py)
                                                   |-> booking.py (Member 2)
                                                   |-> appointment_management.py (Member 3)
 
-Rules every implementation of AppointmentService must follow:
+Rules every implementation of AppointmentService follows:
 
-1. Every booking lookup or change takes the selected ``patient_id``. A booking
-   that belongs to another patient is reported as ``Outcome.NOT_FOUND`` so the
-   reply never reveals that someone else's booking exists.
-2. Methods never raise for expected situations. They return a ``Result`` whose
-   ``outcome`` says what happened. Database errors are caught and returned as
-   ``Outcome.SERVICE_FAILURE``.
-3. ``Outcome.SUCCESS`` is only returned after the SQLite write has been
-   committed. The dialogue layer must not claim success for any other outcome.
-4. Times are naive local ``datetime`` values for the clinic's time zone and are
-   stored in SQLite as ISO-8601 text ("YYYY-MM-DDTHH:MM").
+1. Every booking lookup or change takes the selected ``patient_id``. Another
+   patient's booking is reported as NOT_FOUND, so a reply never reveals that
+   it exists.
+2. Expected failures are returned as an Outcome, not raised. Database errors
+   become SERVICE_FAILURE.
+3. SUCCESS is returned only after the write has been committed.
+4. Times are naive local datetimes, stored as "YYYY-MM-DDTHH:MM".
 5. "Now" comes from an injectable clock so tests can use a fixed date.
 """
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
-from datetime import date, datetime
+from datetime import date, datetime, time
 from enum import Enum
-from typing import Callable, Generic, Optional, Protocol, TypeVar
+from typing import Callable, Optional, Protocol
 
-T = TypeVar("T")
-
-# A clock returns the current time. Production uses datetime.now; tests pass
-# a lambda that returns a fixed datetime.
 Clock = Callable[[], datetime]
 
 MAX_UPCOMING = 5
 
+# Booking.status values. SQLite stores them in lower case.
+CONFIRMED = "CONFIRMED"
+CANCELLED = "CANCELLED"
+
 
 class Outcome(str, Enum):
-    """Result of a service call. Values are stable strings for logs and tests."""
-
-    SUCCESS = "success"
-    SLOT_TAKEN = "slot_taken"            # slot already has a confirmed booking
-    NOT_FOUND = "not_found"              # unknown ID, or it belongs to another patient
-    INVALID_REQUEST = "invalid_request"  # e.g. past slot, already cancelled, same slot
-    SERVICE_FAILURE = "service_failure"  # database or unexpected error; nothing changed
-
-
-class BookingStatus(str, Enum):
-    CONFIRMED = "confirmed"
-    CANCELLED = "cancelled"
+    """Every service call reports exactly one of these outcomes."""
+    SUCCESS = "SUCCESS"
+    SLOT_TAKEN = "SLOT_TAKEN"
+    NOT_FOUND = "NOT_FOUND"
+    SERVICE_FAILURE = "SERVICE_FAILURE"
 
 
 @dataclass(frozen=True)
 class Doctor:
-    doctor_id: str       # e.g. "D01"
-    name: str            # e.g. "Dr. Rao"
-    specialty: str
-
-
-@dataclass(frozen=True)
-class Patient:
-    patient_id: str      # e.g. "P100"
-    name: str
+    doctor_id: str
+    name: str                 # e.g. "Dr. Rao"
+    specialty: str = ""
 
 
 @dataclass(frozen=True)
 class Slot:
-    slot_id: str         # e.g. "S-D01-20261209-0900"
+    slot_id: str
     doctor_id: str
     doctor_name: str
     start: datetime
-    duration_minutes: int = 30
 
 
 @dataclass(frozen=True)
 class Booking:
-    booking_id: str      # e.g. "A001"; never changes, including after a reschedule
+    booking_id: str           # unchanged by a reschedule
     patient_id: str
     slot_id: str
     doctor_id: str
     doctor_name: str
     start: datetime
-    status: BookingStatus
+    status: str = CONFIRMED
 
 
-@dataclass(frozen=True)
-class Result(Generic[T]):
-    """Outcome of one service call, plus data on success.
-
-    ``message`` is a short factual note for logs and the response template
-    (for example "Slot S-D01-20261211-1000 is no longer available"). It is not
-    meant to be shown verbatim to the user.
-    """
-
+@dataclass
+class ServiceResult:
+    """Uniform return value: an outcome plus optional data."""
     outcome: Outcome
-    data: Optional[T] = None
+    booking: Optional[Booking] = None
+    bookings: list[Booking] = field(default_factory=list)
+    slots: list[Slot] = field(default_factory=list)
     message: str = ""
-    # Optional alternatives offered when a slot is taken during book/reschedule.
-    alternatives: tuple[Slot, ...] = field(default_factory=tuple)
 
     @property
     def ok(self) -> bool:
-        return self.outcome is Outcome.SUCCESS
-
-    @classmethod
-    def success(cls, data: T, message: str = "") -> "Result[T]":
-        return cls(Outcome.SUCCESS, data, message)
-
-    @classmethod
-    def failure(
-        cls,
-        outcome: Outcome,
-        message: str = "",
-        alternatives: tuple[Slot, ...] = (),
-    ) -> "Result[T]":
-        if outcome is Outcome.SUCCESS:
-            raise ValueError("Use Result.success for successful outcomes")
-        return cls(outcome, None, message, tuple(alternatives))
+        return self.outcome == Outcome.SUCCESS
 
 
 class AppointmentService(Protocol):
-    """Operations the dialogue engine may call.
+    """The only interface the dialogue engine is allowed to use."""
 
-    Implemented in service.py. Member 1's fake service for early development
-    should implement the same methods.
+    # Reference data
+    def find_doctor(self, name: str) -> Optional[Doctor]: ...
+    def list_doctors(self) -> list[Doctor]: ...
+
+    # Availability and booking (Member 2)
+    def find_slots(self, doctor_id: str, on_date: date,
+                   time_preference: Optional[str] = None) -> ServiceResult: ...
+    def create_booking(self, patient_id: str, slot_id: str) -> ServiceResult: ...
+
+    # Retrieval and changes (Member 3)
+    def get_booking(self, patient_id: str, booking_id: str) -> ServiceResult: ...
+    def next_appointment(self, patient_id: str) -> ServiceResult: ...
+    def upcoming_appointments(self, patient_id: str,
+                              limit: int = MAX_UPCOMING) -> ServiceResult: ...
+    def reschedule(self, patient_id: str, booking_id: str,
+                   new_slot_id: str) -> ServiceResult: ...
+    def cancel(self, patient_id: str, booking_id: str) -> ServiceResult: ...
+
+
+# ---------------------------------------------------------------------------
+# Shared helpers used by both the fake and the SQLite service
+# ---------------------------------------------------------------------------
+
+TIME_WINDOWS = {
+    "morning": (time(8, 0), time(12, 0)),
+    "afternoon": (time(12, 0), time(17, 0)),
+    "evening": (time(17, 0), time(21, 0)),
+}
+
+
+def _parse_clock(text: str) -> Optional[time]:
+    """'11 AM', '3:30 pm' -> time; anything else -> None."""
+    m = re.fullmatch(r"\s*(\d{1,2})(?::(\d{2}))?\s*([ap]m)\s*", text.lower())
+    if not m:
+        return None
+    hour = int(m.group(1)) % 12 + (12 if m.group(3) == "pm" else 0)
+    return time(hour, int(m.group(2) or 0))
+
+
+def matches_time_preference(start: datetime, preference: Optional[str]) -> bool:
+    """True if the slot fits 'morning'/'afternoon'/'evening' or '11 AM'.
+
+    An exact time keeps only the slot starting at that time.
+    Unrecognised preferences are not filtered.
     """
-
-    # --- Reference data ---------------------------------------------------
-    def list_doctors(self) -> Result[list[Doctor]]:
-        """All doctors, for name matching in the dialogue engine."""
-        ...
-
-    # --- Availability and booking (Member 2, booking.py) ------------------
-    def find_slots(self, doctor_id: str, on_date: date) -> Result[list[Slot]]:
-        """Future open slots for one doctor on one date, sorted by start time.
-
-        An empty list with SUCCESS means the doctor is fully booked that day.
-        """
-        ...
-
-    def create_booking(self, patient_id: str, slot_id: str) -> Result[Booking]:
-        """Confirm a booking. SLOT_TAKEN if another confirmed booking holds it."""
-        ...
-
-    # --- Retrieval and changes (Member 3, appointment_management.py) ------
-    def get_booking(self, patient_id: str, booking_id: str) -> Result[Booking]:
-        """One booking of this patient, confirmed or cancelled.
-
-        NOT_FOUND for an unknown ID or a booking owned by another patient.
-        """
-        ...
-
-    def next_appointment(self, patient_id: str) -> Result[Booking]:
-        """Earliest future confirmed booking. NOT_FOUND if there is none."""
-        ...
-
-    def upcoming_appointments(
-        self, patient_id: str, limit: int = MAX_UPCOMING
-    ) -> Result[list[Booking]]:
-        """Up to ``limit`` (max 5) future confirmed bookings, sorted by time.
-
-        An empty list with SUCCESS means the patient has no upcoming bookings.
-        """
-        ...
-
-    def reschedule(
-        self, patient_id: str, booking_id: str, new_slot_id: str
-    ) -> Result[Booking]:
-        """Move a confirmed booking to another slot in one transaction.
-
-        Keeps the booking ID. On SLOT_TAKEN, NOT_FOUND, INVALID_REQUEST or
-        SERVICE_FAILURE the original booking and slot are left unchanged.
-        """
-        ...
-
-    def cancel(self, patient_id: str, booking_id: str) -> Result[Booking]:
-        """Set status to CANCELLED. The record stays; its slot becomes open.
-
-        INVALID_REQUEST if the booking is already cancelled or in the past.
-        """
-        ...
+    if not preference:
+        return True
+    window = TIME_WINDOWS.get(preference.strip().lower())
+    if window is not None:
+        return window[0] <= start.time() < window[1]
+    exact = _parse_clock(preference)
+    if exact is not None:
+        return start.time() == exact
+    return True
