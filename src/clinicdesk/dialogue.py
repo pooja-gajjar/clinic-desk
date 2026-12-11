@@ -5,7 +5,8 @@ import urllib.error
 
 from clinicdesk.ollama import chat as ollama_chat
 from clinicdesk.rule_nlu import (
-    classify_confirmation, extract_booking_id, has_new_request, rule_understand)
+    classify_confirmation, extract_booking_id, has_new_request,
+    offered_time_choice, rule_understand)
 
 
 # Allowed intents for ClinicDesk
@@ -206,11 +207,15 @@ def understand_with_fallback(
     use_llm: bool = True
 ) -> tuple[dict, str]:
     """
-    Tries Ollama first and uses rules if Ollama fails or misses a known intent.
+    Resolves exact replies to a slot offer before trying Ollama.
+    Uses rules if Ollama fails or misses a known intent.
 
     Returns (understanding, source) where source is "llm" or "rules",
     so the UI/evidence can show which path was used.
     """
+
+    if (choice := offered_time_choice(message, conversation_context)) is not None:
+        return rule_understand(message, conversation_context, slot_choice=choice), "rules"
 
     if use_llm:
         try:

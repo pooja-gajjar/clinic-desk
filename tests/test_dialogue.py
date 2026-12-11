@@ -152,6 +152,41 @@ class TestMemoryAcrossTurns(ChatTestCase):
         self.assertEqual(out["details"]["act"], "CONFIRM")
         self.assertEqual(out["details"]["pending"]["slot"], offered[1])
 
+    def test_typed_time_selects_an_offered_slot_before_calling_ollama(self):
+        self.say("I need to book an appointment")
+        self.say("Dr. Rao")
+        offered = self.say("Tomorrow")["details"]["slots"]
+        state = self.states["P100"]
+
+        for message in ("9 AM", "9:00 AM", "9:00 AM, please."):
+            with self.subTest(message=message):
+                with patch("clinicdesk.dialogue.ollama_chat", side_effect=OSError) as ollama:
+                    out = handle_message(message, "P100", state, self.service,
+                                         use_llm=True, use_llm_for_confirmation=False)
+                self.assertEqual(out["details"]["act"], "CONFIRM")
+                self.assertEqual(out["details"]["pending"]["slot"], offered[0])
+                ollama.assert_not_called()
+                self.assertEqual(self.booking_count(), 0)
+
+        self.states["P100"] = out["state"]
+        self.assertEqual(self.say("yes")["details"]["outcome"], "SUCCESS")
+        self.assertEqual(self.booking_count(), 1)
+
+    def test_typed_time_after_an_availability_search_starts_booking_confirmation(self):
+        offered = self.say(FIND_RAO)["details"]["slots"]
+        out = self.say("11 AM")
+        self.assertEqual(out["details"]["act"], "CONFIRM")
+        self.assertEqual(out["details"]["pending"]["type"], "BOOK")
+        self.assertEqual(out["details"]["pending"]["slot"], offered[1])
+
+    def test_time_with_a_new_date_searches_that_date(self):
+        self.say(FIND_RAO)
+        out = self.say("Friday at 9 AM")
+        self.assertEqual(out["details"]["act"], "OFFER_SLOTS")
+        self.assertEqual([slot["start"] for slot in out["details"]["slots"]],
+                         ["2026-12-11T09:00:00"])
+        self.assertEqual(self.booking_count(), 0)
+
     def test_unknown_doctor_lists_valid_doctors(self):
         out = self.say("Is Dr. Sharma free tomorrow?")
         self.assertEqual(out["details"]["reason"], "unknown")
@@ -342,6 +377,17 @@ class TestAppointmentWorkflows(ChatTestCase):
         moved = self.booking(booking_id)
         self.assertEqual(moved.booking_id, booking_id)
         self.assertEqual(moved.start, datetime(2026, 12, 11, 9, 0))
+
+    def test_typed_time_selects_an_offered_reschedule_slot(self):
+        booking_id = self.book_rao_11am()
+        offered = self.say("Move it to Friday")["details"]["slots"]
+        out = self.say("9:00 AM")
+        self.assertEqual(out["details"]["act"], "CONFIRM")
+        pending = out["details"]["pending"]
+        self.assertEqual(pending["type"], "RESCHEDULE")
+        self.assertEqual(pending["booking"]["booking_id"], booking_id)
+        self.assertEqual(pending["slot"], offered[0])
+        self.assertEqual(self.booking(booking_id).start.isoformat(), RAO_THU_11)
 
     def test_other_patient_cannot_see_or_cancel(self):
         booking_id = self.book_rao_11am("P100")
