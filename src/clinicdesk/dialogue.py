@@ -5,7 +5,7 @@ import urllib.error
 
 from clinicdesk.ollama import chat as ollama_chat
 from clinicdesk.rule_nlu import (
-    classify_confirmation, extract_booking_id, has_new_request,
+    classify_confirmation, extract_booking_id, extract_date_reply, has_new_request,
     offered_time_choice, rule_understand)
 
 
@@ -497,7 +497,7 @@ def handle_message(
     """
     # Local imports avoid a circular import with dialogue_manager.
     from clinicdesk.dialogue_manager import (
-        clear_pending, confirm_pending, next_step)
+        ALTERNATE_DATE, clear_pending, confirm_pending, next_step)
     from clinicdesk.response_generator import generate_reply
 
     state = copy.deepcopy(state) if state else create_initial_state()
@@ -526,10 +526,19 @@ def handle_message(
             clear_pending(state)
 
     if act is None:
-        # 2. Understand, 3. update state, 4. decide.
-        understanding, nlu_source = understand_with_fallback(
-            message, build_conversation_context(state), use_llm)
-        update_conversation_state(state, understanding)
+        question = state["last_question"]
+        if question == ALTERNATE_DATE and classify_confirmation(message) is True:
+            # The user agreed to try another day. Ask which one.
+            state["entities"]["date"] = None
+            nlu_source = "rules"
+        elif question in ("date", ALTERNATE_DATE) and (day := extract_date_reply(message)):
+            state["entities"]["date"] = day
+            nlu_source = "rules"
+        else:
+            # 2. Understand, 3. update state, 4. decide.
+            understanding, nlu_source = understand_with_fallback(
+                message, build_conversation_context(state), use_llm)
+            update_conversation_state(state, understanding)
         act = next_step(state, patient_id, service, today, message)
 
     # 5. Phrase the reply.
