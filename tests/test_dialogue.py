@@ -3,15 +3,17 @@
 Run from the project root:
     python3 -m unittest discover -s tests -v
 
-All tests run offline: rule-based NLU, template replies, the real SQLite
-appointment service on a temporary database, and a fixed clock
+All tests run offline: rule-based and mocked model NLU, template replies,
+the real SQLite appointment service on a temporary database, and a fixed clock
 (Wed 9 Dec 2026, 08:00). Demo slots are 9:00, 11:00, 14:00 and 16:00.
 """
+import json
 import sys
 import unittest
 from datetime import date, datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
@@ -150,6 +152,41 @@ class TestMemoryAcrossTurns(ChatTestCase):
         self.assertEqual(out["details"]["act"], "CONFIRM")
         self.assertEqual(out["details"]["pending"]["slot"], offered[1])
 
+    def test_typed_time_selects_an_offered_slot_before_calling_ollama(self):
+        self.say("I need to book an appointment")
+        self.say("Dr. Rao")
+        offered = self.say("Tomorrow")["details"]["slots"]
+        state = self.states["P100"]
+
+        for message in ("9 AM", "9:00 AM", "9:00 AM, please."):
+            with self.subTest(message=message):
+                with patch("clinicdesk.dialogue.ollama_chat", side_effect=OSError) as ollama:
+                    out = handle_message(message, "P100", state, self.service,
+                                         use_llm=True, use_llm_for_confirmation=False)
+                self.assertEqual(out["details"]["act"], "CONFIRM")
+                self.assertEqual(out["details"]["pending"]["slot"], offered[0])
+                ollama.assert_not_called()
+                self.assertEqual(self.booking_count(), 0)
+
+        self.states["P100"] = out["state"]
+        self.assertEqual(self.say("yes")["details"]["outcome"], "SUCCESS")
+        self.assertEqual(self.booking_count(), 1)
+
+    def test_typed_time_after_an_availability_search_starts_booking_confirmation(self):
+        offered = self.say(FIND_RAO)["details"]["slots"]
+        out = self.say("11 AM")
+        self.assertEqual(out["details"]["act"], "CONFIRM")
+        self.assertEqual(out["details"]["pending"]["type"], "BOOK")
+        self.assertEqual(out["details"]["pending"]["slot"], offered[1])
+
+    def test_time_with_a_new_date_searches_that_date(self):
+        self.say(FIND_RAO)
+        out = self.say("Friday at 9 AM")
+        self.assertEqual(out["details"]["act"], "OFFER_SLOTS")
+        self.assertEqual([slot["start"] for slot in out["details"]["slots"]],
+                         ["2026-12-11T09:00:00"])
+        self.assertEqual(self.booking_count(), 0)
+
     def test_unknown_doctor_lists_valid_doctors(self):
         out = self.say("Is Dr. Sharma free tomorrow?")
         self.assertEqual(out["details"]["reason"], "unknown")
@@ -268,6 +305,49 @@ class TestConfirmationClassifier(unittest.TestCase):
 # View, reschedule, cancel, and edge cases
 # ---------------------------------------------------------------------------
 
+class TestModelBookingIDs(ChatTestCase):
+
+    def model_cancel(self, message, model_booking_id):
+        result = {
+            "intent": "CANCEL_APPOINTMENT",
+            "entities": {"booking_id": model_booking_id},
+            "confidence": 0.95,
+        }
+        with patch("clinicdesk.dialogue.ollama_chat", return_value=json.dumps(result)):
+            out = handle_message(message, "P100", None, self.service,
+                                 use_llm=True, use_llm_for_confirmation=False)
+        self.assertEqual(out["nlu_source"], "llm")
+        self.states["P100"] = out["state"]
+        return out
+
+    def test_cancellation_without_an_id_resolves_the_only_booking(self):
+        booking_id = self.book_rao_11am()
+        message = "I want to cancel my appointment"
+        out = self.model_cancel(message, message)
+        self.assertEqual(out["details"]["act"], "CONFIRM")
+        self.assertEqual(out["details"]["pending"]["booking"]["booking_id"], booking_id)
+        self.assertEqual(self.booking(booking_id).status, CONFIRMED)
+
+        self.say("yes")
+        self.assertEqual(self.booking(booking_id).status, CANCELLED)
+
+    def test_explicit_unknown_id_is_preserved(self):
+        booking_id = self.book_rao_11am()
+        out = self.model_cancel("Cancel booking b999", booking_id)
+        self.assertEqual(out["details"]["outcome"], "NOT_FOUND")
+        self.assertIn("B999", out["reply"])
+        self.assertEqual(self.booking(booking_id).status, CONFIRMED)
+
+    def test_model_cannot_pick_one_of_multiple_bookings(self):
+        booking_id = self.book_rao_11am()
+        other = self.service.create_booking("P100", RAO_THU_9).booking
+        out = self.model_cancel("Cancel my appointment", booking_id)
+        self.assertEqual(out["details"]["act"], "ASK")
+        self.assertEqual(out["details"]["field"], "booking_id")
+        self.assertEqual(self.booking(booking_id).status, CONFIRMED)
+        self.assertEqual(self.booking(other.booking_id).status, CONFIRMED)
+
+
 class TestAppointmentWorkflows(ChatTestCase):
 
     def test_new_chat_finds_earlier_booking(self):
@@ -297,6 +377,17 @@ class TestAppointmentWorkflows(ChatTestCase):
         moved = self.booking(booking_id)
         self.assertEqual(moved.booking_id, booking_id)
         self.assertEqual(moved.start, datetime(2026, 12, 11, 9, 0))
+
+    def test_typed_time_selects_an_offered_reschedule_slot(self):
+        booking_id = self.book_rao_11am()
+        offered = self.say("Move it to Friday")["details"]["slots"]
+        out = self.say("9:00 AM")
+        self.assertEqual(out["details"]["act"], "CONFIRM")
+        pending = out["details"]["pending"]
+        self.assertEqual(pending["type"], "RESCHEDULE")
+        self.assertEqual(pending["booking"]["booking_id"], booking_id)
+        self.assertEqual(pending["slot"], offered[0])
+        self.assertEqual(self.booking(booking_id).start.isoformat(), RAO_THU_11)
 
     def test_other_patient_cannot_see_or_cancel(self):
         booking_id = self.book_rao_11am("P100")

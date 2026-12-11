@@ -5,7 +5,8 @@ import urllib.error
 
 from clinicdesk.ollama import chat as ollama_chat
 from clinicdesk.rule_nlu import (
-    classify_confirmation, has_new_request, rule_understand)
+    classify_confirmation, extract_booking_id, has_new_request,
+    offered_time_choice, rule_understand)
 
 
 # Allowed intents for ClinicDesk
@@ -114,7 +115,8 @@ def understand_message(message: str, conversation_context: dict = None) -> dict:
       time_preference = null
 
     2. Extract doctor names exactly as mentioned.
-    3. Extract booking IDs exactly as mentioned.
+    3. Extract a booking ID only if it appears in the latest user message.
+       Use null for references such as "my appointment" or "cancel it".
     4. For "the second one", use slot_choice = 2,
        if the context indicates that slots were offered.
     5. Use null for entities not provided or inferable.
@@ -151,6 +153,8 @@ def understand_message(message: str, conversation_context: dict = None) -> dict:
 
         validate_understanding(understanding)
 
+        # Resolve references from dialogue state and patient bookings, not model guesses.
+        understanding["entities"]["booking_id"] = extract_booking_id(message)
         return understanding
 
     except urllib.error.URLError as error:
@@ -203,11 +207,15 @@ def understand_with_fallback(
     use_llm: bool = True
 ) -> tuple[dict, str]:
     """
-    Tries Ollama first and uses rules if Ollama fails or misses a known intent.
+    Resolves exact replies to a slot offer before trying Ollama.
+    Uses rules if Ollama fails or misses a known intent.
 
     Returns (understanding, source) where source is "llm" or "rules",
     so the UI/evidence can show which path was used.
     """
+
+    if (choice := offered_time_choice(message, conversation_context)) is not None:
+        return rule_understand(message, conversation_context, slot_choice=choice), "rules"
 
     if use_llm:
         try:

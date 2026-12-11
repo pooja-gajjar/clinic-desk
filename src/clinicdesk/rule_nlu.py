@@ -16,7 +16,7 @@ Why this file exists
 from __future__ import annotations
 
 import re
-from datetime import date, timedelta
+from datetime import date, datetime, time, timedelta
 from typing import Optional
 
 WEEKDAYS = ["monday", "tuesday", "wednesday", "thursday",
@@ -47,6 +47,9 @@ INTENT_PATTERNS = [
 DOCTOR_RE = re.compile(r"\bdr\.?\s*([a-z]+)", re.IGNORECASE)
 BOOKING_RE = re.compile(r"\b([a-z]\d{3,})\b", re.IGNORECASE)
 TIME_RE = re.compile(r"\b(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b", re.IGNORECASE)
+SLOT_REPLY_RE = re.compile(
+    rf"(?:at\s+)?{TIME_RE.pattern}(?:,?\s+please)?[.!?]?", re.IGNORECASE
+)
 DATE_ISO_RE = re.compile(r"\b(\d{4}-\d{2}-\d{2})\b")
 # Day/month format, e.g. "12/12" or "5-1"
 DATE_DM_RE = re.compile(r"\b(\d{1,2})[/-](\d{1,2})\b")
@@ -149,6 +152,33 @@ def _extract_slot_choice(text: str) -> Optional[int]:
     return None
 
 
+def offered_time_choice(message: str, context: Optional[dict]) -> Optional[int]:
+    """Return the position of a uniquely matching time in the current offer."""
+    if not context or context.get("last_question") != "slot_choice":
+        return None
+    match = SLOT_REPLY_RE.fullmatch(message.strip())
+    if match is None:
+        return None
+
+    hour_text, minute_text, period = match.groups()
+    hour, minute = int(hour_text), int(minute_text or 0)
+    if not 1 <= hour <= 12 or minute >= 60:
+        return None
+
+    requested_time = time(hour % 12 + (12 if period.lower() == "pm" else 0), minute)
+    matches = [
+        index for index, slot in enumerate(context.get("offered_slots", []), start=1)
+        if datetime.fromisoformat(slot["start"]).time() == requested_time
+    ]
+    return matches[0] if len(matches) == 1 else None
+
+
+def extract_booking_id(message: str) -> Optional[str]:
+    """Return a booking ID only when the user includes one in the message."""
+    match = BOOKING_RE.search(message)
+    return match.group(1).upper() if match else None
+
+
 def extract_entities(message: str) -> dict:
     text = message.lower()
 
@@ -156,15 +186,11 @@ def extract_entities(message: str) -> dict:
     if m := DOCTOR_RE.search(message):
         doctor = f"Dr. {m.group(1).capitalize()}"
 
-    booking_id = None
-    if m := BOOKING_RE.search(message):
-        booking_id = m.group(1).upper()
-
     return {
         "doctor_name": doctor,
         "date": _extract_date_phrase(text),
         "time_preference": _extract_time_preference(text),
-        "booking_id": booking_id,
+        "booking_id": extract_booking_id(message),
         "slot_choice": _extract_slot_choice(text),
     }
 
@@ -198,10 +224,16 @@ def detect_intent(message: str, entities: dict,
     return "UNKNOWN"
 
 
-def rule_understand(message: str, conversation_context: Optional[dict] = None
-                    ) -> dict:
+def rule_understand(
+    message: str,
+    conversation_context: Optional[dict] = None,
+    *,
+    slot_choice: Optional[int] = None,
+) -> dict:
     """Drop-in replacement for `understand_message` (same output schema)."""
     entities = extract_entities(message)
+    if slot_choice is not None:
+        entities.update(slot_choice=slot_choice, time_preference=None)
     intent = detect_intent(message, entities, conversation_context)
     found = sum(v is not None for v in entities.values())
     confidence = 0.0 if intent == "UNKNOWN" else min(0.6 + 0.1 * found, 0.9)
