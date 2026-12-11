@@ -149,6 +149,12 @@ def _extract_slot_choice(text: str) -> Optional[int]:
     return None
 
 
+def extract_booking_id(message: str) -> Optional[str]:
+    """Return a booking ID only when the user includes one in the message."""
+    match = BOOKING_RE.search(message)
+    return match.group(1).upper() if match else None
+
+
 def extract_entities(message: str) -> dict:
     text = message.lower()
 
@@ -156,15 +162,11 @@ def extract_entities(message: str) -> dict:
     if m := DOCTOR_RE.search(message):
         doctor = f"Dr. {m.group(1).capitalize()}"
 
-    booking_id = None
-    if m := BOOKING_RE.search(message):
-        booking_id = m.group(1).upper()
-
     return {
         "doctor_name": doctor,
         "date": _extract_date_phrase(text),
         "time_preference": _extract_time_preference(text),
-        "booking_id": booking_id,
+        "booking_id": extract_booking_id(message),
         "slot_choice": _extract_slot_choice(text),
     }
 
