@@ -53,7 +53,7 @@
 }
 
 .stMain div:has(> .st-key-chat_thread) {
-  height: max(12rem, calc(100dvh - 14rem));
+  flex-basis: max(12rem, calc(100dvh - 18rem));
 }
 
 .st-key-chat_thread {
@@ -90,6 +90,11 @@
   overflow-wrap: anywhere;
 }
 
+.reply-status {
+  color: #42685a;
+  font-size: .875rem;
+}
+
 .st-key-chat_thread button {
   min-height: 2.2rem;
   border-radius: 999px;
@@ -102,10 +107,6 @@
 @media (max-width: 480px) {
   .stMain .block-container {
     padding-top: .65rem;
-  }
-
-  .stMain div:has(> .st-key-chat_thread) {
-    height: max(12rem, calc(100dvh - 13.25rem));
   }
 
   .st-key-chat_thread [data-testid="stChatMessage"] {
