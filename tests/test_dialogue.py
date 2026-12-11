@@ -187,6 +187,68 @@ class TestMemoryAcrossTurns(ChatTestCase):
                          ["2026-12-11T09:00:00"])
         self.assertEqual(self.booking_count(), 0)
 
+    def test_retry_after_an_unavailable_time_uses_the_new_request(self):
+        self.say("Book an appointment with Dr. Rao")
+        unavailable = self.say("Tomorrow 3 PM")
+        self.assertEqual(unavailable["details"]["act"], "NO_SLOTS")
+        self.assertIn("at 3 PM", unavailable["reply"])
+
+        def echo_known_time(message, context):
+            result = rule_understand(message, context)
+            if result["entities"]["time_preference"] is None:
+                result["entities"]["time_preference"] = context["known_entities"]["time_preference"]
+            return result
+
+        all_times = ("09:00:00", "11:00:00", "14:00:00", "16:00:00")
+        cases = (
+            ("What slots are available?", "2026-12-10", all_times, "llm"),
+            ("Okay today", "2026-12-09", all_times, "rules"),
+            ("Today", "2026-12-09", all_times, "rules"),
+            ("Tomorrow 4 PM", "2026-12-10", ("16:00:00",), "llm"),
+        )
+        for use_llm in (False, True):
+            for message, day, times, source in cases:
+                with self.subTest(message=message, use_llm=use_llm):
+                    with patch("clinicdesk.dialogue.understand_message",
+                               side_effect=echo_known_time), patch(
+                                   "clinicdesk.response_generator.ollama_chat", side_effect=OSError):
+                        out = handle_message(message, "P100", unavailable["state"],
+                                             self.service, use_llm=use_llm)
+                    self.assertEqual(out["nlu_source"], source if use_llm else "rules")
+                    self.assertEqual(out["details"]["act"], "OFFER_SLOTS")
+                    self.assertEqual(out["details"]["workflow"], "BOOK_APPOINTMENT")
+                    self.assertEqual([slot["start"] for slot in out["details"]["slots"]],
+                                     [f"{day}T{time}" for time in times])
+        self.assertEqual(self.booking_count(), 0)
+
+    def test_yes_after_no_slots_asks_for_a_day_without_confirming(self):
+        self.say("Book Dr. Rao tomorrow at 3 PM")
+        with patch("clinicdesk.dialogue.understand_message") as understand:
+            out = handle_message("Yes", "P100", self.states["P100"], self.service)
+        understand.assert_not_called()
+        self.assertEqual(out["details"]["act"], "ASK")
+        self.assertEqual(out["details"]["field"], "date")
+        self.assertIsNone(out["state"]["pending_action"])
+        self.assertEqual(self.booking_count(), 0)
+
+        self.states["P100"] = out["state"]
+        offered = self.say("Today")["details"]
+        self.assertEqual(offered["act"], "OFFER_SLOTS")
+        self.assertEqual(offered["date"], "2026-12-09")
+
+    def test_retry_after_an_unavailable_reschedule_time_keeps_the_booking(self):
+        booking_id = self.book_rao_11am()
+        self.assertEqual(self.say("Move it to tomorrow at 3 PM")["details"]["act"], "NO_SLOTS")
+
+        offered = self.say("What slots are available?")["details"]
+        self.assertEqual(offered["workflow"], "RESCHEDULE_APPOINTMENT")
+        self.assertEqual(offered["booking"]["booking_id"], booking_id)
+        self.assertNotIn(RAO_THU_11, [slot["start"] for slot in offered["slots"]])
+        pending = self.say("The first one")["details"]["pending"]
+        self.assertEqual(pending["type"], "RESCHEDULE")
+        self.assertEqual(pending["booking"]["booking_id"], booking_id)
+        self.assertEqual(self.booking(booking_id).start.isoformat(), RAO_THU_11)
+
     def test_unknown_doctor_lists_valid_doctors(self):
         out = self.say("Is Dr. Sharma free tomorrow?")
         self.assertEqual(out["details"]["reason"], "unknown")

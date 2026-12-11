@@ -38,6 +38,8 @@ SHOW = "SHOW"
 DECLINED = "DECLINED"
 HELP = "HELP"
 
+ALTERNATE_DATE = "alternate_date"
+
 # Pending action types
 BOOK = "BOOK"
 RESCHEDULE = "RESCHEDULE"
@@ -194,12 +196,17 @@ def _search_and_offer(state: dict, service, today: date,
              if s.slot_id != exclude_slot_id]
     state["offered_slots"] = slots
     state["entities"]["slot_choice"] = None
-    state["last_question"] = "slot_choice" if slots else None
 
     common = {"doctor_name": doctor.name, "date": on_date.isoformat(),
               "time_preference": state["entities"].get("time_preference")}
     if not slots:
+        # Keep the search date for a broader availability question, but let
+        # the next request supply its own time preference.
+        state["entities"]["time_preference"] = None
+        state["last_question"] = ALTERNATE_DATE
         return {"act": NO_SLOTS, **common}
+
+    state["last_question"] = "slot_choice"
     return {"act": OFFER_SLOTS, "slots": slots,
             "workflow": state["workflow_intent"], **common}
 

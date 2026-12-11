@@ -125,6 +125,13 @@ def _extract_date_phrase(text: str) -> Optional[str]:
     return None
 
 
+def extract_date_reply(message: str) -> Optional[str]:
+    """Recognize a standalone day or date as an answer to a date question."""
+    text = message.strip().lower().rstrip(".!?").strip()
+    text = re.sub(r"^ok(?:ay)?(?:,\s*|\s+)", "", text)
+    return text if _extract_date_phrase(text) == text else None
+
+
 def _extract_time_preference(text: str) -> Optional[str]:
     for part in ("morning", "afternoon", "evening"):
         if part in text:
