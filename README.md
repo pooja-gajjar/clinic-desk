@@ -55,7 +55,17 @@ ClinicDesk calls [Ollama's chat API](https://docs.ollama.com/api/chat) on `127.0
 
 ### Prayogshala
 
-After pulling the script from `main` for the first time, run it from the existing ClinicDesk checkout in JupyterLab.
+For a new Prayogshala pod, clone the repository into `/workspace`. From the ClinicDesk checkout, run the one-time setup in a JupyterLab terminal.
+
+```bash
+bash scripts/setup-prayogshala.sh
+```
+
+Setup installs and enables Jupyter Server Proxy in the Jupyter Server environment, prepares Ollama and `qwen2.5:3b`, and runs the deploy script. If the proxy was just added or enabled, restart the JupyterLab server once so the extension loads. Set `CLINICDESK_JUPYTER_PYTHON` to the server's Python executable if the launcher uses a wrapper or points to a different environment.
+
+Setup reuses a healthy Ollama server. On a fresh pod it installs Ollama under `/workspace/.clinicdesk-ollama`. If setup starts the server, its rotating log is `/workspace/clinicdesk-ollama.log`.
+
+For regular updates, run the deploy script.
 
 ```bash
 bash scripts/deploy-prayogshala.sh
