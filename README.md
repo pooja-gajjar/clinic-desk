@@ -19,7 +19,7 @@ python3.12 -m venv .venv
 
 Open [http://127.0.0.1:8501](http://127.0.0.1:8501). If you already have the repository, start from its root and skip the clone. On Windows, create the environment with `py -3.12 -m venv .venv` and use `.venv\Scripts\python.exe` in the remaining commands.
 
-Start by asking for a visit with Dr. Rao tomorrow morning. Mira offers available times and asks you to confirm your choice. **Options** lets you start a new conversation, switch between demo patients `P100` and `P200`, or revisit a past chat for the selected patient.
+Start by asking for a visit with Dr. Rao tomorrow morning. Mira offers available times and asks you to confirm your choice. Use **End Chat** to save the transcript and **Start New Chat** to open a fresh conversation. Use **Options** to switch between demo patients `P100` and `P200` or revisit a past chat for the selected patient.
 
 ### Configuration
 

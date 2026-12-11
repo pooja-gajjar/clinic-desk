@@ -21,7 +21,7 @@ AGENT_IDENTITY = f"""
   <span class="clinic-mark" aria-hidden="true">+</span>
   <div>
     <h1>{AGENT_NAME}</h1>
-    <p>ClinicDesk · Demo</p>
+    <p>ClinicDesk</p>
   </div>
 </header>
 """
@@ -40,15 +40,25 @@ class ArchivedChat:
         return f"{self.saved_at:%d %b, %H:%M} · {title}"
 
 
-def new_conversation() -> None:
+def end_chat() -> None:
     session = st.session_state
+    if session.chat_ended:
+        return
     if session.get("turns"):
         session.chat_history[session.chat_owner].append(
             ArchivedChat(datetime.now(), tuple(session.turns))
         )
-    session.chat_owner = session.get("patient_id", session.chat_owner)
+    session.chat_ended = True
     session.dialogue_state = None
+
+
+def new_conversation() -> None:
+    session = st.session_state
+    end_chat()
+    session.chat_owner = session.get("patient_id", session.chat_owner)
+    session.chat_ended = False
     session.turns = []
+    session.chat_number = session.get("chat_number", 0) + 1
     return_to_chat()
 
 
@@ -71,7 +81,7 @@ def return_to_chat() -> None:
 def submit(message: str, display_message: str | None = None, *, use_model: bool = True) -> None:
     message = message.strip()
     session = st.session_state
-    if not message or session.history_view is not None:
+    if not message or session.chat_ended or session.history_view is not None:
         return
 
     result = handle_message(
@@ -87,8 +97,8 @@ def submit(message: str, display_message: str | None = None, *, use_model: bool 
     session.turns.append((display_message or message, result["reply"], result["details"]))
 
 
-def submit_composer() -> None:
-    message = st.session_state.get("composer")
+def submit_composer(key: str) -> None:
+    message = st.session_state.get(key)
     if message:
         submit(message)
 
@@ -110,9 +120,6 @@ def render_header() -> None:
             st.selectbox(
                 "Demo patient", PATIENT_IDS, key="patient_id", on_change=new_conversation
             )
-            st.button("New conversation", icon=":material/add_comment:",
-                      on_click=new_conversation, width="stretch")
-
             patient_id = st.session_state.chat_owner
             history = st.session_state.chat_history[patient_id]
             if history:
@@ -176,6 +183,15 @@ def show_turn(index: int, turn: Turn, interactive: bool) -> None:
 def render_conversation() -> None:
     session = st.session_state
     reviewing = session.history_view is not None
+    active = not reviewing and not session.chat_ended
+
+    with st.container(key="chat_controls", horizontal=True,
+                      horizontal_alignment="right", vertical_alignment="center"):
+        st.button("End Chat", icon=":material/stop_circle:", key="end_chat",
+                  disabled=not active, on_click=end_chat)
+        st.button("Start New Chat", icon=":material/add_comment:", key="start_new_chat",
+                  type="secondary" if active else "primary", on_click=new_conversation)
+
     turns = session.turns
     if reviewing:
         archived = session.chat_history[session.chat_owner][session.history_view]
@@ -188,15 +204,19 @@ def render_conversation() -> None:
     with st.container(height=480, border=False, autoscroll=True, key="chat_thread"):
         show_welcome()
         for index, turn in enumerate(turns):
-            show_turn(index, turn, interactive=not reviewing and index == len(turns) - 1)
+            show_turn(index, turn, interactive=active and index == len(turns) - 1)
 
-    if not reviewing:
+    if active:
+        composer_key = f"composer_{session.get('chat_number', 0)}"
         st.chat_input(
             f"Message {AGENT_NAME}…",
-            key="composer",
+            key=composer_key,
             max_chars=500,
             on_submit=submit_composer,
+            args=(composer_key,),
         )
+    elif not reviewing:
+        st.caption("Chat ended.")
 
 
 def main() -> None:
@@ -210,6 +230,8 @@ def main() -> None:
         session.chat_history = {patient: [] for patient in PATIENT_IDS}
         session.chat_owner = session.get("patient_id", PATIENT_IDS[0])
         session.history_view = None
+    if "chat_ended" not in session:
+        session.chat_ended = False
     if not isinstance(session.get("appointments"), SqliteAppointmentService):
         try:
             session.appointments = SqliteAppointmentService()
