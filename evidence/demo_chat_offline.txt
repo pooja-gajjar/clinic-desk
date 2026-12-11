@@ -1,0 +1,79 @@
+
+######## new chat as P100 ########
+
+P100: Is Dr. Rao free?
+Mira: Which day would you like?
+
+P100: tomorrow morning
+Mira: Dr. Rao has these open slots on Thu 10 Dec morning.
+      1. 9:00 AM
+      2. 11:00 AM
+      Reply with a number (e.g. "the first one") to book.
+
+P100: Book the second one.
+Mira: Please confirm.
+      Book Dr. Rao on Thu 10 Dec, 11:00 AM?
+      Reply "yes" to confirm or "no" to keep things as they are.
+
+P100: yes
+Mira: Your appointment is booked.
+      Booking ID: A001
+      Dr. Rao on Thu 10 Dec, 11:00 AM
+      Please keep this ID for changes.
+
+P100: Move it to Friday with the same doctor.
+Mira: Your booking A001 can move to one of these slots with Dr. Rao on Fri 11 Dec.
+      1. 9:00 AM
+      2. 11:00 AM
+      3. 2:00 PM
+      4. 4:00 PM
+      Reply with a number (e.g. "the first one") to reschedule.
+
+P100: the first one
+Mira: Please confirm.
+      Move booking A001 from Thu 10 Dec, 11:00 AM to Fri 11 Dec, 9:00 AM with Dr. Rao?
+      Reply "yes" to confirm or "no" to keep things as they are.
+
+P100: yes
+Mira: Your appointment has been moved.
+      Booking A001 is now with Dr. Rao on Fri 11 Dec, 9:00 AM.
+
+######## app restarted: new service on the same file ########
+
+######## new chat as P100 ########
+
+P100: What's my next appointment?
+Mira: Here is your next appointment:
+      A001: Dr. Rao on Fri 11 Dec, 9:00 AM
+
+######## new chat as P200 ########
+
+P200: Cancel booking A001.
+Mira: I couldn't find an active booking A001 for you.
+      Please check the ID, or ask "show my upcoming appointments".
+
+######## new chat as P100 ########
+
+P100: Cancel booking A001.
+Mira: Please confirm.
+      Cancel booking A001: Dr. Rao on Fri 11 Dec, 9:00 AM?
+      Reply "yes" to confirm or "no" to keep things as they are.
+
+P100: yes
+Mira: Your appointment has been cancelled.
+      Booking A001 (Dr. Rao, Fri 11 Dec, 9:00 AM) is cancelled and the slot is free.
+
+P100: Show my upcoming appointments
+Mira: You have no upcoming appointments.
+      Would you like to find a slot?
+
+######## new chat as P100 ########
+
+P100: Cancel booking A999.
+Mira: I couldn't find an active booking A999 for you.
+      Please check the ID, or ask "show my upcoming appointments".
+
+######## response generator fallback ########
+good   -> [llm] Here's your upcoming visit.
+lying  -> [template] Here is your next appointment:
+slow   -> [template] Here is your next appointment:

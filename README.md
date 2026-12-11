@@ -130,7 +130,7 @@ Run the standard library test suite from the repository root. The tests use temp
 PYTHONPATH=src .venv/bin/python -m unittest discover -s tests -v
 ```
 
-For a terminal-only example of the dialogue flow, run `.venv/bin/python scripts/demo_chat.py`. It uses an in-memory fake service with its own demo schedule.
+For a terminal-only example of the dialogue flow, run `.venv/bin/python scripts/demo_chat.py`. It uses the SQLite appointment service on a temporary database with a fixed clock, and simulates a restart.
 
 ## Contributors
 

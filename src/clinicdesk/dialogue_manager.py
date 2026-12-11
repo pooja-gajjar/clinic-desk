@@ -83,12 +83,17 @@ def _ask(state: dict, field: str, reason: str = "missing", **extra) -> dict:
 
 def _resolve_doctor(state: dict, service, fallback_doctor_id: str = None):
     """Return (doctor, error_act). Falls back to e.g. the booking's doctor."""
+    known = [d.name for d in service.list_doctors()]
+    if not known:
+        # The clinic always has doctors, so an empty list means the service
+        # could not be read. Report it instead of "unknown doctor".
+        return None, _result_act(
+            ServiceResult(Outcome.SERVICE_FAILURE), "LOOKUP")
     name = state["entities"].get("doctor_name")
     if name:
         doctor = service.find_doctor(name)
         if doctor is None:
             state["entities"]["doctor_name"] = None
-            known = [d.name for d in service.list_doctors()]
             return None, _ask(state, "doctor_name", "unknown", given=name,
                               options=known)
         return doctor, None
@@ -96,7 +101,6 @@ def _resolve_doctor(state: dict, service, fallback_doctor_id: str = None):
         doctor = service.find_doctor(fallback_doctor_id)
         if doctor is not None:
             return doctor, None
-    known = [d.name for d in service.list_doctors()]
     return None, _ask(state, "doctor_name", options=known)
 
 
