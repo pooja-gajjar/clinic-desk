@@ -53,6 +53,24 @@ ClinicDesk calls [Ollama's chat API](https://docs.ollama.com/api/chat) on `127.0
 
 ## Deployment
 
+### Prayogshala
+
+After pulling the script from `main` for the first time, run it from the existing ClinicDesk checkout in JupyterLab.
+
+```bash
+bash scripts/deploy-prayogshala.sh
+```
+
+The script updates `main` on every deployment, installs dependencies, and runs the tests before restarting Streamlit. It checks that the new process is healthy and preserves the existing SQLite and Ollama settings. The default port is `8502`, so open `/proxy/8502/` on your JupyterLab host. Set `CLINICDESK_PORT` if your ClinicDesk instance uses another port.
+
+For a checkout at `/workspace/clinic-desk`, follow the log with:
+
+```bash
+tail -F /workspace/clinicdesk-streamlit.log
+```
+
+The log rotates at 5 MiB and retains three older files. It contains Streamlit output and Ollama request timings and outcomes, without chat prompts or responses. Alternate ports use a filename such as `clinicdesk-streamlit-8501.log`.
+
 ### Self-host with persistent appointments
 
 Run one Streamlit instance on a Linux host with a persistent local disk. Check out the branch or release that contains the Streamlit UI and follow the environment setup in [Quick start](#quick-start). Make the database directory writable by the account that runs the app. Keep the same database path when upgrading or restarting.
