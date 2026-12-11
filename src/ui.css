@@ -90,6 +90,11 @@
   overflow-wrap: anywhere;
 }
 
+.reply-status {
+  color: #42685a;
+  font-size: .875rem;
+}
+
 .st-key-chat_thread button {
   min-height: 2.2rem;
   border-radius: 999px;

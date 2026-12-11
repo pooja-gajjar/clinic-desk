@@ -1,10 +1,13 @@
 """Streamlit front desk for the fictional ClinicDesk demo."""
 
+import logging
 import sqlite3
-from dataclasses import dataclass
+from _thread import LockType
+from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 from textwrap import shorten
+from threading import Lock
 
 import streamlit as st
 
@@ -29,6 +32,16 @@ AGENT_IDENTITY = f"""
 Turn = tuple[str, str, dict]
 
 
+@dataclass
+class QueuedTurn:
+    message: str
+    display_message: str
+    use_model: bool
+    index: int
+    result: dict | None = field(default=None, init=False)
+    lock: LockType = field(default_factory=Lock, init=False, repr=False)
+
+
 @dataclass(frozen=True)
 class ArchivedChat:
     saved_at: datetime
@@ -42,7 +55,7 @@ class ArchivedChat:
 
 def end_chat() -> None:
     session = st.session_state
-    if session.chat_ended:
+    if session.chat_ended or session.get("queued_turn") is not None:
         return
     if session.get("turns"):
         session.chat_history[session.chat_owner].append(
@@ -54,6 +67,9 @@ def end_chat() -> None:
 
 def new_conversation() -> None:
     session = st.session_state
+    if session.get("queued_turn") is not None:
+        session.patient_id = session.chat_owner
+        return
     end_chat()
     session.chat_owner = session.get("patient_id", session.chat_owner)
     session.chat_ended = False
@@ -68,6 +84,7 @@ def open_history(patient_id: str) -> None:
     session.history_picker = None
     if (
         patient_id == session.patient_id == session.chat_owner
+        and session.get("queued_turn") is None
         and type(index) is int
         and 0 <= index < len(session.chat_history[patient_id])
     ):
@@ -81,20 +98,47 @@ def return_to_chat() -> None:
 def submit(message: str, display_message: str | None = None, *, use_model: bool = True) -> None:
     message = message.strip()
     session = st.session_state
-    if not message or session.chat_ended or session.history_view is not None:
+    if (
+        not message or session.chat_ended or session.history_view is not None
+        or session.get("queued_turn") is not None
+    ):
         return
-
-    result = handle_message(
-        message,
-        session.chat_owner,
-        session.dialogue_state,
-        session.appointments,
-        use_llm=use_model and configured_model() is not None,
-        today=session.appointments.now.date(),
-        use_llm_for_confirmation=False,
+    session.queued_turn = QueuedTurn(
+        message, display_message or message, use_model, len(session.turns)
     )
-    session.dialogue_state = result["state"]
-    session.turns.append((display_message or message, result["reply"], result["details"]))
+
+
+def answer_turn(turn: QueuedTurn) -> None:
+    session = st.session_state
+    # A rerun can supersede the script during a slow reply. Keep its result
+    # on the queued turn so completing it never repeats a booking action.
+    with turn.lock:
+        if session.get("queued_turn") is not turn:
+            return
+        if turn.result is None:
+            try:
+                turn.result = handle_message(
+                    turn.message,
+                    session.chat_owner,
+                    session.dialogue_state,
+                    session.appointments,
+                    use_llm=turn.use_model and configured_model() is not None,
+                    today=session.appointments.now.date(),
+                    use_llm_for_confirmation=False,
+                )
+            except Exception as error:
+                logging.getLogger(__name__).error("Chat turn failed (%s).", type(error).__name__)
+                turn.result = {
+                    "state": None,
+                    "reply": "I couldn't complete that request. Please tell me what you'd like to do next.",
+                    "details": {"act": "ERROR"},
+                }
+        session.dialogue_state = turn.result["state"]
+        turns = session.turns
+        if len(turns) == turn.index:
+            turns.append((turn.display_message, turn.result["reply"], turn.result["details"]))
+        session.queued_turn = None
+    st.rerun()
 
 
 def submit_composer(key: str) -> None:
@@ -107,7 +151,7 @@ def time_label(start: datetime) -> str:
     return start.strftime("%I:%M %p").lstrip("0")
 
 
-def render_header() -> None:
+def render_header(busy: bool) -> None:
     with st.container(
         key="agent_header",
         horizontal=True,
@@ -116,9 +160,11 @@ def render_header() -> None:
         wrap=False,
     ):
         st.html(AGENT_IDENTITY, width="content")
-        with st.popover("Options", icon=":material/more_horiz:", key="chat_options"):
+        with st.popover("Options", icon=":material/more_horiz:", key="chat_options",
+                        disabled=busy):
             st.selectbox(
-                "Demo patient", PATIENT_IDS, key="patient_id", on_change=new_conversation
+                "Demo patient", PATIENT_IDS, key="patient_id", on_change=new_conversation,
+                disabled=busy,
             )
             patient_id = st.session_state.chat_owner
             history = st.session_state.chat_history[patient_id]
@@ -132,6 +178,7 @@ def render_header() -> None:
                     key="history_picker",
                     on_change=open_history,
                     args=(patient_id,),
+                    disabled=busy,
                 )
             else:
                 st.markdown("**Chat history**")
@@ -162,11 +209,15 @@ def show_welcome() -> None:
         st.text(f"Hi, I’m {AGENT_NAME}, your ClinicDesk assistant. How can I help with your appointment today?")
 
 
-def show_turn(index: int, turn: Turn, interactive: bool) -> None:
-    message, reply, details = turn
+def show_user_message(index: int, message: str) -> None:
     with st.container(key=f"user_{index}"):
         with st.chat_message("user"):
             st.text(message)
+
+
+def show_turn(index: int, turn: Turn, interactive: bool) -> None:
+    message, reply, details = turn
+    show_user_message(index, message)
 
     with st.chat_message("assistant", avatar=":material/support_agent:"):
         if details["act"] == "OFFER_SLOTS":
@@ -180,19 +231,24 @@ def show_turn(index: int, turn: Turn, interactive: bool) -> None:
             show_actions(details)
 
 
-def render_conversation() -> None:
+def render_conversation(queued: QueuedTurn | None) -> None:
     session = st.session_state
     reviewing = session.history_view is not None
     active = not reviewing and not session.chat_ended
+    busy = queued is not None
 
     with st.container(key="chat_controls", horizontal=True,
                       horizontal_alignment="right", vertical_alignment="center"):
-        st.button("End Chat", icon=":material/stop_circle:", key="end_chat",
-                  disabled=not active, on_click=end_chat)
+        if session.chat_ended and not reviewing:
+            st.caption("Chat ended", width="content")
+        else:
+            st.button("End Chat", icon=":material/stop_circle:", key="end_chat",
+                      disabled=not active or busy, on_click=end_chat)
         st.button("Start New Chat", icon=":material/add_comment:", key="start_new_chat",
-                  type="secondary" if active else "primary", on_click=new_conversation)
+                  type="secondary" if active else "primary", disabled=busy,
+                  on_click=new_conversation)
 
-    turns = session.turns
+    turns = tuple(session.turns)
     if reviewing:
         archived = session.chat_history[session.chat_owner][session.history_view]
         turns = archived.turns
@@ -204,7 +260,11 @@ def render_conversation() -> None:
     with st.container(height=480, border=False, autoscroll=True, key="chat_thread"):
         show_welcome()
         for index, turn in enumerate(turns):
-            show_turn(index, turn, interactive=active and index == len(turns) - 1)
+            show_turn(index, turn, interactive=active and not busy and index == len(turns) - 1)
+        if active and queued is not None and queued.index == len(turns):
+            show_user_message(queued.index, queued.display_message)
+            with st.chat_message("assistant", avatar=":material/support_agent:"):
+                st.html(f'<span class="reply-status" role="status">{AGENT_NAME} is replying…</span>')
 
     if active:
         composer_key = f"composer_{session.get('chat_number', 0)}"
@@ -212,11 +272,10 @@ def render_conversation() -> None:
             f"Message {AGENT_NAME}…",
             key=composer_key,
             max_chars=500,
+            disabled=busy,
             on_submit=submit_composer,
             args=(composer_key,),
         )
-    elif not reviewing:
-        st.caption("Chat ended.")
 
 
 def main() -> None:
@@ -241,8 +300,11 @@ def main() -> None:
         new_conversation()
 
     st.html(Path(__file__).with_name("ui.css"))
-    render_header()
-    render_conversation()
+    queued = session.get("queued_turn")
+    render_header(busy=queued is not None)
+    render_conversation(queued)
+    if queued is not None:
+        answer_turn(queued)
 
 
 if __name__ == "__main__":
